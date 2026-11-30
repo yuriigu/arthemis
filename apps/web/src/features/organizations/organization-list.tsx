@@ -24,6 +24,7 @@ export function OrganizationList({
   deleteAction?: FormAction;
 }) {
   const [query, setQuery] = useState("");
+  const canEdit = Boolean(updateAction || deleteAction);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return organizations.filter((organization) =>
@@ -63,7 +64,7 @@ export function OrganizationList({
                 <th className="px-4 py-3">Nome</th>
                 <th className="px-4 py-3">E-mail</th>
                 <th className="px-4 py-3">Projetos vinculados</th>
-                <th className="px-4 py-3">Ações</th>
+                {canEdit && <th className="px-4 py-3">Ações</th>}
               </tr>
             </thead>
             <tbody>
@@ -72,30 +73,37 @@ export function OrganizationList({
                 return (
                   <tr key={organization.id} className="border-t border-border">
                     <td className="px-4 py-3">{organization.id}</td>
-                    <td colSpan={2} className="px-4 py-3">
-                      <form
-                        action={updateAction}
-                        id={formId}
-                        className="grid gap-3 sm:grid-cols-2"
-                      >
-                        <input type="hidden" name="id" value={organization.id} />
-                        <Input
-                          name="name"
-                          defaultValue={organization.name}
-                          required
-                          maxLength={150}
-                          aria-label="Nome da organização"
-                        />
-                        <Input
-                          name="email"
-                          type="email"
-                          defaultValue={organization.email}
-                          required
-                          maxLength={150}
-                          aria-label="E-mail da organização"
-                        />
-                      </form>
-                    </td>
+                    {canEdit ? (
+                      <td colSpan={2} className="px-4 py-3">
+                        <form
+                          action={updateAction}
+                          id={formId}
+                          className="grid gap-3 sm:grid-cols-2"
+                        >
+                          <input type="hidden" name="id" value={organization.id} />
+                          <Input
+                            name="name"
+                            defaultValue={organization.name}
+                            required
+                            maxLength={150}
+                            aria-label="Nome da organização"
+                          />
+                          <Input
+                            name="email"
+                            type="email"
+                            defaultValue={organization.email}
+                            required
+                            maxLength={150}
+                            aria-label="E-mail da organização"
+                          />
+                        </form>
+                      </td>
+                    ) : (
+                      <>
+                        <td className="px-4 py-3 font-medium">{organization.name}</td>
+                        <td className="px-4 py-3 text-muted-foreground">{organization.email}</td>
+                      </>
+                    )}
                     <td className="px-4 py-3 text-muted-foreground">
                       {organization.projects && organization.projects.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
@@ -115,14 +123,16 @@ export function OrganizationList({
                         "Nenhum"
                       )}
                     </td>
-                    <td className="px-4 py-3">
-                      <RecordActions
-                        updateFormId={formId}
-                        deleteId={organization.id}
-                        updateAction={updateAction}
-                        deleteAction={deleteAction}
-                      />
-                    </td>
+                    {canEdit && (
+                      <td className="px-4 py-3">
+                        <RecordActions
+                          updateFormId={formId}
+                          deleteId={organization.id}
+                          updateAction={updateAction}
+                          deleteAction={deleteAction}
+                        />
+                      </td>
+                    )}
                   </tr>
                 );
               })}

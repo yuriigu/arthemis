@@ -6,7 +6,11 @@ import {
   deleteOrganizationAction,
   updateOrganizationAction,
 } from "@/features/organizations/actions";
-import { listOrganizations, requireAuthToken } from "@/lib/api/server";
+import {
+  getSession,
+  listOrganizations,
+  requireAuthToken,
+} from "@/lib/api/server";
 
 async function OrganizationsContent({
   searchParams,
@@ -14,10 +18,12 @@ async function OrganizationsContent({
   searchParams: Promise<{ success?: string; error?: string }>;
 }) {
   const token = await requireAuthToken();
-  const [organizations, params] = await Promise.all([
+  const [organizations, session, params] = await Promise.all([
     listOrganizations(token),
+    getSession(token),
     searchParams,
   ]);
+  const canEdit = session.role !== "visitor";
   const messages: Record<string, string> = {
     created: "Organização cadastrada com sucesso.",
     updated: "Organização atualizada com sucesso.",
@@ -26,7 +32,14 @@ async function OrganizationsContent({
 
   return (
     <section className="w-full space-y-6">
-      <header><h1 className="text-2xl font-semibold">Organizações</h1><p className="mt-1 text-sm text-muted-foreground">Cadastre, edite e remova as organizações do sistema.</p></header>
+      <header>
+        <h1 className="text-2xl font-semibold">Organizações</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {canEdit
+            ? "Cadastre, edite e remova as organizações do sistema."
+            : "Consulte as organizações cadastradas no sistema."}
+        </p>
+      </header>
       {params.success && messages[params.success] && (
         <p role="status" className="rounded-md border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           {messages[params.success]}
@@ -37,13 +50,18 @@ async function OrganizationsContent({
           Não foi possível excluir esta organização porque ela está vinculada a projetos. Transfira ou remova os projetos antes de tentar novamente.
         </p>
       )}
-      <ProponentForm action={createOrganizationAction} />
+      {params.error === "forbidden" && (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          Sua conta não tem permissão para alterar ou remover organizações.
+        </p>
+      )}
+      {canEdit && <ProponentForm action={createOrganizationAction} />}
       <section className="space-y-4 rounded-lg border border-border bg-card p-5">
         <h2 className="font-semibold">Organizações cadastradas</h2>
         <OrganizationList
           organizations={organizations}
-          updateAction={updateOrganizationAction}
-          deleteAction={deleteOrganizationAction}
+          updateAction={canEdit ? updateOrganizationAction : undefined}
+          deleteAction={canEdit ? deleteOrganizationAction : undefined}
         />
       </section>
     </section>

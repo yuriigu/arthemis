@@ -34,11 +34,12 @@ export function ObservationList({
   observations: ObservationRecord[];
   indicators: ObservationIndicator[];
   periods: MonitoringPeriod[];
-  createAction: FormAction;
-  updateAction: FormAction;
-  deleteAction: FormAction;
+  createAction?: FormAction;
+  updateAction?: FormAction;
+  deleteAction?: FormAction;
 }) {
   const [query, setQuery] = useState("");
+  const canEdit = Boolean(updateAction || deleteAction);
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("pt-BR");
     return observations.filter((item) =>
@@ -55,19 +56,21 @@ export function ObservationList({
 
   return (
     <div className={styles.observationList}>
-      <section className={styles.createPanel}>
-        <h2 className="mb-4 text-lg font-semibold">Cadastrar observação</h2>
-        {indicators.length ? (
-          <ObservationForm
-            indicators={formIndicators}
-            periods={periods}
-            action={createAction}
-            className="border-0 p-0 shadow-none"
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">Cadastre um indicador antes de registrar observações.</p>
-        )}
-      </section>
+      {createAction && (
+        <section className={styles.createPanel}>
+          <h2 className="mb-4 text-lg font-semibold">Cadastrar observação</h2>
+          {indicators.length ? (
+            <ObservationForm
+              indicators={formIndicators}
+              periods={periods}
+              action={createAction}
+              className="border-0 p-0 shadow-none"
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">Cadastre um indicador antes de registrar observações.</p>
+          )}
+        </section>
+      )}
 
       <section className={styles.listSection}>
         <div className={styles.filterRow}>
@@ -108,29 +111,33 @@ export function ObservationList({
                         {observation.period ? `${observation.period.startDate.slice(0, 10)} a ${observation.period.endDate.slice(0, 10)}` : "Sem período"}
                       </p>
                     </div>
-                    <RecordActions
-                      updateFormId={formId}
-                      deleteId={observation.id}
-                      updateAction={updateAction}
-                      deleteAction={deleteAction}
-                    />
+                    {canEdit && (
+                      <RecordActions
+                        updateFormId={formId}
+                        deleteId={observation.id}
+                        updateAction={updateAction}
+                        deleteAction={deleteAction}
+                      />
+                    )}
                   </header>
-                  <ObservationForm
-                    formId={formId}
-                    recordId={observation.id}
-                    indicators={formIndicators}
-                    data={{
-                      indicator_id: observation.indicatorId,
-                      period_id: observation.period?.id ?? "",
-                      value: observation.value,
-                      date: observation.date,
-                      position: observation.position,
-                    }}
-                    periods={periods}
-                    action={updateAction}
-                    submitLabel="Salvar alterações"
-                    className="border-0 p-0 shadow-none"
-                  />
+                  {canEdit && (
+                    <ObservationForm
+                      formId={formId}
+                      recordId={observation.id}
+                      indicators={formIndicators}
+                      data={{
+                        indicator_id: observation.indicatorId,
+                        period_id: observation.period?.id ?? "",
+                        value: observation.value,
+                        date: observation.date,
+                        position: observation.position,
+                      }}
+                      periods={periods}
+                      action={updateAction}
+                      submitLabel="Salvar alterações"
+                      className="border-0 p-0 shadow-none"
+                    />
+                  )}
                 </article>
               );
             })}
