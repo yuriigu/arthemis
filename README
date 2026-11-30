@@ -10,17 +10,16 @@
 Objetivo
 ========
 
-[Texto descritivo do objetivo do projeto]
+Plataforma web e API para gestão de projetos socioambientais, monitoramento de indicadores ecológicos, registro de observações georreferenciadas e cálculo de créditos de biodiversidade/conservação.
 
 Funcionalidades
 ---------------
 
-1. [Funcionalidade 1]
-* [Subitem 1]
+1. Gestão de projetos, organizações e indicadores socioambientais
+* Cadastro e gerenciamento de organizações proponentes, usuários com controle de acesso por perfil (`admin`, `manager`, `visitor`) e projetos com ciclo de vida de status, ODS (Objetivos de Desenvolvimento Sustentável), atividades e localizações geográficas.
 
-
-2. [Funcionalidade 2]
-* [Subitem 1]
+2. Monitoramento, observações em mapa e cálculo de créditos
+* Registro de períodos de monitoramento, coleta de observações vinculadas a indicadores e visualização espacial com mapas interativos (Leaflet), além do cálculo de resultados de crédito (`CreditResult`) por período.
 
 
 Tecnologias utilizadas
@@ -39,23 +38,42 @@ Primeiros passos
 Pré-requisitos:
 ---------------
 
-* [Pré-requisito 1]
-* [Pré-requisito 2]
+* Docker e Docker Compose (para execução em containers)
+* Node.js 24, pnpm 12.16.1, npm e PostgreSQL 17 (para execução local sem Docker)
 
-> Observação: [Observação relevante sobre o ambiente ou configuração]
+> Observação: O projeto utiliza variáveis de ambiente obrigatórias (`POSTGRES_PASSWORD` e `JWT_TOKEN` no arquivo `.env` da raiz para Docker, ou `DATABASE_URL` e `JWT_TOKEN` em `apps/api/.env` e `ARTHEMIS_API_URL` em `apps/web/.env.local` para execução local).
 
 Passos rápidos
 --------------
 
 * Clonar o repositório
-* git clone
-* cd
-* [Passo adicional de build/configuração]
-* [Passo de execução]
-* Acessar a aplicação
-* [URL ou porta de acesso]
+* `git clone https://github.com/yuriigu/arthemis.git`
+* `cd arthemis`
+* Execução com Docker:
+  * Configurar variáveis de ambiente na raiz: `cp .env.example .env` (definindo `POSTGRES_PASSWORD` e `JWT_TOKEN`)
+  * Construir e iniciar os containers: `docker compose up --build`
+  * Acessar a aplicação:
+    * Frontend Web: `http://localhost:3001`
+    * API Backend: `http://localhost:3000/api` (Swagger em `http://localhost:3000/api/docs`)
+* Execução sem Docker:
+  * Instalar dependências do workspace (`api` e `database`) e do frontend (`web`):
+    * `pnpm install`
+    * `npm ci --prefix apps/web`
+  * Configurar variáveis de ambiente:
+    * `cp apps/api/.env.example apps/api/.env` (ajustando `DATABASE_URL` para o PostgreSQL local e `JWT_TOKEN`)
+    * `cp apps/web/.env.example apps/web/.env.local`
+  * Gerar o cliente Prisma, compilar o pacote de banco e executar as migrações:
+    * `pnpm --filter @arthemis/database build`
+    * `pnpm --filter @arthemis/database exec prisma migrate deploy`
+    * `pnpm --filter @arthemis/database db:seed`
+  * Executar a API e o frontend em terminais separados:
+    * Backend: `pnpm --filter @arthemis/api start:dev`
+    * Frontend: `npm --prefix apps/web run dev -- --port 3001`
+  * Acessar a aplicação:
+    * Frontend Web: `http://localhost:3001`
+    * API Backend: `http://localhost:3000/api` (Swagger em `http://localhost:3000/api/docs`)
 
-> Observação: [Outra observação relevante, se necessário]
+> Observação: No modo Docker, as migrações (`prisma migrate deploy`) e o seed de demonstração (`db:seed`) são executados automaticamente na inicialização do serviço `api`; na execução sem Docker, o `apps/web` utiliza `npm` fora do workspace `pnpm` e deve rodar na porta `3001` para não conflitar com a API (`3000`) e respeitar `CORS_ORIGINS`.
 
 
 Guia para contribuição
