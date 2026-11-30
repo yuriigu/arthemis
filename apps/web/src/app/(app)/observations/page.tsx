@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ObservationList } from "@/features/observations/observation-list";
 import {
+  getSession,
   listIndicators,
   listMonitoringPeriods,
   listProjects,
@@ -15,11 +16,13 @@ import {
 
 async function ObservationsContent() {
   const token = await requireAuthToken();
-  const [indicators, observations, projects] = await Promise.all([
+  const [indicators, observations, projects, session] = await Promise.all([
     listIndicators(token),
     listObservations(token),
     listProjects(token),
+    getSession(token),
   ]);
+  const canEdit = session.role !== "visitor";
   const periodGroups = await Promise.all(
     projects.map((project) => listMonitoringPeriods(project.id, token)),
   );
@@ -37,9 +40,9 @@ async function ObservationsContent() {
         observations={observations}
         indicators={indicators}
         periods={periods}
-        createAction={createObservationAction}
-        updateAction={updateObservationAction}
-        deleteAction={deleteObservationAction}
+        createAction={canEdit ? createObservationAction : undefined}
+        updateAction={canEdit ? updateObservationAction : undefined}
+        deleteAction={canEdit ? deleteObservationAction : undefined}
       />
     </section>
   );

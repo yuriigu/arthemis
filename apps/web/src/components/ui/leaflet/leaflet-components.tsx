@@ -1,10 +1,14 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
-  MapContainer,
+  LeafletContext,
+  createLeafletContext,
+  type LeafletContextInterface,
+} from "@react-leaflet/core";
+import {
   TileLayer,
   Marker,
   Popup,
@@ -46,21 +50,72 @@ export function LeafletView({
   className,
   children,
 }: LeafletViewProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapDivRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const cleanupTimerRef = useRef<number | null>(null);
+  const [context, setContext] = useState<LeafletContextInterface | null>(null);
+
+  useEffect(() => {
+    if (cleanupTimerRef.current !== null) {
+      window.clearTimeout(cleanupTimerRef.current);
+      cleanupTimerRef.current = null;
+    }
+
+    const host = containerRef.current;
+    if (!host) return;
+
+    if (mapRef.current) {
+      mapRef.current.invalidateSize();
+    } else {
+      const mapDiv = document.createElement("div");
+      mapDiv.className = "h-full w-full";
+      host.replaceChildren(mapDiv);
+
+      const map = new L.Map(mapDiv, {
+        scrollWheelZoom,
+        zoomControl: false,
+      });
+      map.setView(center, zoom);
+      mapDivRef.current = mapDiv;
+      mapRef.current = map;
+      setContext(createLeafletContext(map));
+    }
+
+    return () => {
+      const currentMap = mapRef.current;
+      const currentDiv = mapDivRef.current;
+      cleanupTimerRef.current = window.setTimeout(() => {
+        cleanupTimerRef.current = null;
+        // Only destroy the map on a real unmount (DOM detached), not on
+        // React StrictMode or Next.js <Activity> hide where the node stays connected.
+        if (host.isConnected) return;
+        if (mapRef.current === currentMap && currentMap) {
+          currentMap.remove();
+          currentDiv?.remove();
+          mapRef.current = null;
+          mapDivRef.current = null;
+          setContext(null);
+        }
+      }, 0);
+    };
+    // Initial map creation only; view updates are handled by ChangeView
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
-    <MapContainer
-      center={center}
-      zoom={zoom}
-      scrollWheelZoom={scrollWheelZoom}
-      zoomControl={false}
-      className={cn("h-full w-full", className)}
-    >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      <ChangeView center={center} zoom={zoom} />
-      {children}
-    </MapContainer>
+    <div ref={containerRef} className={cn("relative h-full w-full", className)}>
+      {context ? (
+        <LeafletContext.Provider value={context}>
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <ChangeView center={center} zoom={zoom} />
+          {children}
+        </LeafletContext.Provider>
+      ) : null}
+    </div>
   );
 }
 
