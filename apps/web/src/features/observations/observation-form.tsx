@@ -20,7 +20,7 @@ export interface ObservationFormValues {
 
 export interface ObservationFormProps {
   data?: Partial<ObservationFormValues>;
-  indicators: Array<{ id: number | string; name: string }>;
+  indicators: Array<{ id: number | string; name: string; projectName?: string }>;
   periods: MonitoringPeriod[];
   recordId?: string;
   formId?: string;
@@ -49,8 +49,8 @@ export function ObservationForm({
   periods,
   recordId,
   formId,
-  title = "Observação",
-  description = "Insira os dados da observação.",
+  title = "",
+  description,
   submitLabel = "Cadastrar Observação",
   action,
   className,
@@ -106,7 +106,7 @@ export function ObservationForm({
         <label className="grid gap-2 text-sm font-medium">Indicador
           <Select name="indicator_id" defaultValue={String(data.indicator_id ?? "")} >
             <option value="" disabled>Selecione um indicador</option>
-            {indicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.name}</option>)}
+            {indicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.projectName ? `${indicator.projectName} — ${indicator.name}` : indicator.name}</option>)}
           </Select>
         </label>
         <label className="grid gap-2 text-sm font-medium">Período de monitoramento

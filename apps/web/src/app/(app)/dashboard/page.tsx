@@ -24,10 +24,6 @@ async function DashboardContent() {
 
   return (
     <section className="space-y-8">
-      <header>
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Visão geral dos dados cadastrados na plataforma.</p>
-      </header>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard title="Projetos" value={projects.length} />
         <MetricCard title="Projetos ativos" value={activeProjects.length} />

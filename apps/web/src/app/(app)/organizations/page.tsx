@@ -32,14 +32,6 @@ async function OrganizationsContent({
 
   return (
     <section className="w-full space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Organizações</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {canEdit
-            ? "Cadastre, edite e remova as organizações do sistema."
-            : "Consulte as organizações cadastradas no sistema."}
-        </p>
-      </header>
       {params.success && messages[params.success] && (
         <p role="status" className="rounded-md border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           {messages[params.success]}

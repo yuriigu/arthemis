@@ -21,6 +21,7 @@ interface ObservationIndicator {
   id: string;
   name: string;
   unit: string | null;
+  projectName?: string;
 }
 
 export function ObservationList({
@@ -40,25 +41,29 @@ export function ObservationList({
 }) {
   const [query, setQuery] = useState("");
   const canEdit = Boolean(updateAction || deleteAction);
+  const indicatorById = useMemo(
+    () => new Map(indicators.map((indicator) => [indicator.id, indicator])),
+    [indicators],
+  );
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("pt-BR");
     return observations.filter((item) =>
       [
         item.id,
         item.indicator?.name ?? item.indicatorId,
+        indicatorById.get(item.indicatorId)?.projectName ?? "",
         item.value,
         item.date,
         JSON.stringify(item.position ?? ""),
       ].some((value) => String(value).toLocaleLowerCase("pt-BR").includes(needle)),
     );
-  }, [observations, query]);
-  const formIndicators = indicators.map(({ id, name }) => ({ id, name }));
+  }, [indicatorById, observations, query]);
+  const formIndicators = indicators.map(({ id, name, projectName }) => ({ id, name, projectName }));
 
   return (
     <div className={styles.observationList}>
       {createAction && (
         <section className={styles.createPanel}>
-          <h2 className="mb-4 text-lg font-semibold">Cadastrar observação</h2>
           {indicators.length ? (
             <ObservationForm
               indicators={formIndicators}
@@ -95,6 +100,7 @@ export function ObservationList({
           <div className={styles.recordList}>
             {filtered.map((observation) => {
               const formId = `observation-${observation.id}`;
+              const projectName = indicatorById.get(observation.indicatorId)?.projectName;
               return (
                 <article key={observation.id} className={styles.recordCard}>
                   <header className={styles.recordHeader}>
@@ -102,6 +108,7 @@ export function ObservationList({
                       <h3 className="font-semibold">
                         {observation.indicator?.name ?? `Indicador ${observation.indicatorId}`}
                       </h3>
+                      {projectName && <p className={styles.recordMeta}>Projeto: {projectName}</p>}
                       <p className={styles.recordMeta}>
                         {observation.value}
                         {observation.indicator?.unit ? ` ${observation.indicator.unit}` : ""}

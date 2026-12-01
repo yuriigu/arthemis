@@ -27,8 +27,8 @@ export interface UserFormProps {
 export function UserForm({
   data = {},
   proponents,
-  title = "Novo Usuário",
-  description = "Preencha os dados do usuário.",
+  title = "",
+  description = "",
   submitLabel = "Cadastrar Usuário",
   action,
   className,

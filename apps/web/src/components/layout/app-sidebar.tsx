@@ -44,7 +44,7 @@ export function AppSidebar({ groupLabel = "Arthemis", items = defaultItems }: Si
 
   return (
     <aside className={cn("flex min-h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16" : "w-64")}>
-      <header className="relative flex min-h-16 items-center justify-center gap-2 px-3">
+      <header className="relative flex h-[57px] shrink-0 items-center justify-center gap-2 border-b border-sidebar-border px-3">
         {!collapsed && <span className="truncate text-center font-serif text-xl font-bold tracking-tight">{groupLabel}</span>}
         <button type="button" aria-label={collapsed ? "Expandir menu" : "Recolher menu"} aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)} className="absolute right-3 grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
           {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}

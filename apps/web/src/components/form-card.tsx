@@ -14,13 +14,17 @@ export function FormCard({
   className?: string;
   children: ReactNode;
 }) {
+  const showHeader = Boolean(title || description);
+
   return (
     <Card className={cn("rounded-xl", className)}>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
+      {showHeader && (
+        <CardHeader>
+          {title && <CardTitle>{title}</CardTitle>}
+          {description && <CardDescription>{description}</CardDescription>}
+        </CardHeader>
+      )}
+      <CardContent className={showHeader ? undefined : "pt-6"}>{children}</CardContent>
     </Card>
   );
 }

@@ -24,7 +24,6 @@ async function UsersContent({
 
     return (
       <section className="w-full space-y-4">
-        <h1 className="text-2xl font-semibold">Usuários</h1>
         <p role="alert" className="rounded-md border border-border bg-muted p-4 text-sm text-foreground">
           Sua conta não tem permissão para gerenciar usuários. Se seu acesso foi alterado recentemente, saia e entre novamente. Caso contrário, solicite acesso a um administrador.
         </p>
@@ -47,7 +46,6 @@ async function UsersContent({
 
   return (
     <section className="w-full space-y-6">
-      <header><h1 className="text-2xl font-semibold">Usuários</h1><p className="mt-1 text-sm text-muted-foreground">Cadastre e gerencie perfis vinculados às organizações.</p></header>
       {params.success && messages[params.success] && (
         <p role="status" className="rounded-md border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           {messages[params.success]}

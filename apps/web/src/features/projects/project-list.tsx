@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { FormAction } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { PROJECT_STATUS_LABEL, type ProjectStatus } from "@/lib/types";
+import { formatEcosystemLabel } from "./location-label";
 
 export interface ProjectListItem {
   id: number | string;
@@ -27,16 +28,6 @@ function formatDate(value: string | Date) {
     : date.toLocaleDateString("pt-BR", { timeZone: "UTC" });
 }
 
-function formatLocationEcosystem(location: {
-  ecosystem?: string | null;
-  ecosystemCode?: string | null;
-}) {
-  if (location.ecosystem && location.ecosystemCode) {
-    return `${location.ecosystem} (${location.ecosystemCode})`;
-  }
-  return location.ecosystem || location.ecosystemCode || null;
-}
-
 export function ProjectList({ projects, deleteAction }: { projects: ProjectListItem[]; deleteAction?: FormAction }) {
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
@@ -54,7 +45,7 @@ export function ProjectList({ projects, deleteAction }: { projects: ProjectListI
   return (
     <section className="flex w-full flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <Input value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-64 flex-1" placeholder="Buscar projetos por ID, nome ou ecossistema..." />
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-64 flex-1" placeholder="Buscar por ID, nome, ecossistema ou código IUCN..." />
         <span className="text-sm text-muted-foreground">{filtered.length} de {projects.length} registro(s)</span>
       </div>
       {!filtered.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhum projeto encontrado para a busca.</p> : (
@@ -65,7 +56,7 @@ export function ProjectList({ projects, deleteAction }: { projects: ProjectListI
               <tr key={project.id} className="border-t border-border">
                 <td className="px-4 py-3"><Link href={`/projects/${project.id}`} className="font-semibold text-primary hover:underline">{project.name}</Link></td>
                 <td className="px-4 py-3"><Badge variant="secondary">{PROJECT_STATUS_LABEL[project.status ?? "draft"]}</Badge></td>
-                <td className="px-4 py-3 text-muted-foreground">{project.locations?.map(formatLocationEcosystem).filter(Boolean).join(", ") || "Não definido"}</td>
+                <td className="px-4 py-3 text-muted-foreground">{project.locations?.map((location) => formatEcosystemLabel(location)).filter(Boolean).join(", ") || "—"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDate(project.lifetime_start)} - {formatDate(project.lifetime_end)}</td>
                 {deleteAction && (
                   <td className="px-4 py-3"><form action={deleteAction}><input type="hidden" name="id" value={project.id} /><Button type="submit" variant="destructive" size="sm">Remover</Button></form></td>
