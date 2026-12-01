@@ -21,8 +21,8 @@ export interface ProponentFormProps {
 
 export function ProponentForm({
   data = {},
-  title = "Nova Organização",
-  description = "Preencha os dados da organização.",
+  title = "",
+  description = "",
   submitLabel = "Cadastrar Organização",
   action,
   className,

@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,6 +15,7 @@ import { SdgIcon } from "./sdg-icon";
 import { standardSdgs } from "./standard-sdgs";
 import { validateProject, type ProjectValidationErrors } from "./project-schema";
 import { IUCN_ECOSYSTEM_CODES } from "./iucn-codes";
+import { formatEcosystemLabel } from "./location-label";
 
 export interface ProjectProponentValue { id: string; proponent_id: string; role: string }
 export interface ProjectLocationValue {
@@ -78,15 +80,18 @@ const Field = ({
   children,
   className = "",
   errors = [],
+  helperText,
 }: {
   label: string;
   children: React.ReactNode;
   className?: string;
   errors?: string[];
+  helperText?: string;
 }) => (
-  <label className={`grid min-w-0 flex-1 gap-1.5 text-sm font-medium ${className}`}>
+  <label className={`grid min-w-0 flex-1 gap-2 text-sm font-medium ${className}`}>
     {label}
     {children}
+    {helperText && <span className="font-normal text-muted-foreground">{helperText}</span>}
     {errors.map((error, index) => (
       <span key={`${error}-${index}`} role="alert" className="font-normal text-destructive">
         {error}
@@ -104,8 +109,8 @@ export function ProjectForm({
   data = {},
   proponents,
   sdgs,
-  title = "Novo Projeto",
-  description = "Preencha os dados do projeto.",
+  title = "",
+  description = "",
   submitLabel = "Cadastrar Projeto",
   action,
   className,
@@ -139,17 +144,6 @@ export function ProjectForm({
     });
   };
   const errorsFor = (path: string) => fieldErrors[path] ?? [];
-  const renderErrors = (path: string) => {
-    const errors = errorsFor(path);
-    if (!errors.length) return null;
-    return (
-      <div role="alert" className="text-sm text-destructive">
-        {errors.map((error, index) => (
-          <p key={`${error}-${index}`}>{error}</p>
-        ))}
-      </div>
-    );
-  };
   const patch = <K extends keyof ProjectFormData>(key: K, value: ProjectFormData[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
     clearFieldErrors(key);
@@ -232,7 +226,6 @@ referenceSource: "",
             <Field label="Função/Papel no Projeto" errors={errorsFor(`project_proponents.${index}.role`)}><Input value={form.project_proponents[index].role} onChange={(event) => updateAt("project_proponents", index, { role: event.target.value })} placeholder="Ex.: Financiador, consultor" minLength={5}/></Field>
           </div>}
         </FormFieldWrapper>
-        {renderErrors("project_proponents")}
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium">Objetivos de Desenvolvimento Sustentável (ODS)</legend>
           <p className="text-sm text-muted-foreground">Clique sobre um ODS para vinculá-lo ao projeto.</p>
@@ -272,7 +265,6 @@ referenceSource: "",
               );
             })}
           </div>
-          {renderErrors("project_sdgs")}
         </fieldset>
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium">Vigência do Projeto</legend>
@@ -286,6 +278,9 @@ referenceSource: "",
           {(index) => {
             const location = form.locations[index];
             return <div className="grid w-full gap-3 md:grid-cols-2">
+              <Field label="Nome do Local" errors={errorsFor(`locations.${index}.ecosystem`)}>
+                <Input value={location.ecosystem} onChange={(event) => updateAt("locations", index, { ecosystem: event.target.value })} placeholder="Ex.: Floresta ombrófila" />
+              </Field>
               <Field label="Código IUCN" errors={errorsFor(`locations.${index}.ecosystemCode`)}>
                 <Select
                   value={location.ecosystemCode}
@@ -304,7 +299,7 @@ referenceSource: "",
               </Field>
               <Field label="País" errors={errorsFor(`locations.${index}.country`)}><Input value={location.country} onChange={(event) => updateAt("locations", index, { country: event.target.value })} placeholder="Ex.: Brasil" minLength={2}/></Field>
               <Field label="Extensão (hectares)" errors={errorsFor(`locations.${index}.extent_ha`)}><Input type="number" step="0.01" min="0.01" value={location.extent_ha} onChange={(event) => updateAt("locations", index, { extent_ha: event.target.value })}/></Field>
-              <Field label="Posição / Coordenadas" errors={errorsFor(`locations.${index}.position`)}><Input type="file" accept=".json,.geojson,application/geo+json,application/json" onChange={(event) => void uploadLocation(event, index)} className="h-auto p-1 text-xs file:mr-3 file:h-8 file:rounded file:border-0 file:bg-muted file:px-3" /></Field>
+              <Field label="Posição / Coordenadas" helperText="Opcional. Envie um arquivo GeoJSON." errors={errorsFor(`locations.${index}.position`)}><Input type="file" accept=".json,.geojson,application/geo+json,application/json" onChange={(event) => void uploadLocation(event, index)} className="h-auto p-1 text-xs file:mr-3 file:h-8 file:rounded file:border-0 file:bg-muted file:px-3" /></Field>
               {location.position != null && (
                 <div className="md:col-span-2">
                   <GeoJSONPreview data={location.position} className="h-96" />
@@ -313,22 +308,48 @@ referenceSource: "",
             </div>;
           }}
         </FormFieldWrapper>
-        {renderErrors("locations")}
         <FormFieldWrapper title="Atividades do Projeto" items={form.activities} itemTitlePrefix="Atividade" addLabel="+ Nova Atividade" onAdd={addActivity} onRemove={(index) => removeAt("activities", index)}>
           {(index) => {
             const activity = form.activities[index];
+            const selectedLocationLabels = form.locations
+              .filter((location) => activity.location_ids.includes(location.id))
+              .map((location) => formatEcosystemLabel(location, "Local sem nome"));
             return <div className="grid w-full gap-3 md:grid-cols-2">
               <Field label="Nome" errors={errorsFor(`activities.${index}.name`)}><Input value={activity.name} onChange={(event) => updateAt("activities", index, { name: event.target.value })} placeholder="Ex.: Remoção de resíduos sólidos" minLength={2}/></Field>
               <Field label="Descrição" errors={errorsFor(`activities.${index}.description`)}><Textarea value={activity.description} onChange={(event) => updateAt("activities", index, { description: event.target.value })} minLength={5}/></Field>
               <Field label="Justificativa" errors={errorsFor(`activities.${index}.justification`)}><Textarea value={activity.justification} onChange={(event) => updateAt("activities", index, { justification: event.target.value })} minLength={5}/></Field>
-              <fieldset className="grid gap-2"><legend className="text-sm font-medium">Localizações da Atividade</legend>
-                {form.locations.length === 0 ? <p className="text-sm text-muted-foreground">Adicione uma localização primeiro.</p> : form.locations.map((location) => <label key={location.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={activity.location_ids.includes(location.id)} onChange={(event) => updateAt("activities", index, { location_ids: event.target.checked ? [...activity.location_ids, location.id] : activity.location_ids.filter((id) => id !== location.id) })} />{location.ecosystem || "Novo Local"}</label>)}
+              <fieldset className="grid min-w-0 gap-1.5"><legend className="text-sm font-medium">Locais vinculados à atividade</legend>
+                {form.locations.length === 0 ? <p className="text-sm text-muted-foreground">Adicione uma localização primeiro.</p> : (
+                  <details className="relative min-w-0">
+                    <summary className="flex h-10 w-full cursor-pointer list-none items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&::-webkit-details-marker]:hidden">
+                      <span className={`truncate ${selectedLocationLabels.length ? "" : "text-muted-foreground"}`}>
+                        {selectedLocationLabels.length ? selectedLocationLabels.join(", ") : "Selecione"}
+                      </span>
+                      <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </summary>
+                    <div className="absolute z-50 mt-1 max-h-80 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+                      {form.locations.map((location) => (
+                        <label key={location.id} className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground">
+                          <input
+                            type="checkbox"
+                            checked={activity.location_ids.includes(location.id)}
+                            onChange={(event) => updateAt("activities", index, {
+                              location_ids: event.target.checked
+                                ? [...activity.location_ids, location.id]
+                                : activity.location_ids.filter((id) => id !== location.id),
+                            })}
+                          />
+                          {formatEcosystemLabel(location, "Local sem nome")}
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                )}
                 {errorsFor(`activities.${index}.location_ids`).map((error) => <p key={error} role="alert" className="text-sm text-destructive">{error}</p>)}
               </fieldset>
             </div>;
           }}
         </FormFieldWrapper>
-        {renderErrors("activities")}
         <FormFieldWrapper title="Indicadores do Projeto" items={form.indicators} itemTitlePrefix="Indicador" addLabel="+ Novo Indicador" onAdd={addIndicator} onRemove={(index) => removeAt("indicators", index)}>
           {(index) => {
             const indicator = form.indicators[index];
@@ -384,7 +405,7 @@ referenceSource: "",
     }
   />
 </Field>
-              <Field label="Localização" errors={errorsFor(`indicators.${index}.location_id`)}><Select value={indicator.location_id} onChange={(event) => updateAt("indicators", index, { location_id: event.target.value })}><option value="">Selecione</option>{form.locations.map((location) => <option key={location.id} value={location.id}>{location.ecosystem || "Local sem nome"}</option>)}</Select></Field>
+              <Field label="Local do indicador" errors={errorsFor(`indicators.${index}.location_id`)}><Select value={indicator.location_id} onChange={(event) => updateAt("indicators", index, { location_id: event.target.value })}><option value="">Selecione</option>{form.locations.map((location) => <option key={location.id} value={location.id}>{formatEcosystemLabel(location, "Local sem nome")}</option>)}</Select></Field>
               <Field label="Atividade vinculada" errors={errorsFor(`indicators.${index}.activity_id`)}><Select value={indicator.activity_id} onChange={(event) => updateAt("indicators", index, { activity_id: event.target.value })}><option value="">Selecione</option>{form.activities.map((activity) => <option key={activity.id} value={activity.id}>{activity.name || "Atividade sem nome"}</option>)}</Select></Field>
               <Field label="Valor baseline" errors={errorsFor(`indicators.${index}.value_baseline`)}><Input type="number" step="any" value={indicator.value_baseline} onChange={(event) => updateAt("indicators", index, { value_baseline: event.target.value })} /></Field>
               <Field label="Valor de referência (meta)" errors={errorsFor(`indicators.${index}.value_reference`)}><Input type="number" step="any" value={indicator.value_reference} onChange={(event) => updateAt("indicators", index, { value_reference: event.target.value })} /></Field>
@@ -393,7 +414,6 @@ referenceSource: "",
             </div>;
           }}
         </FormFieldWrapper>
-        {renderErrors("indicators")}
         <input type="hidden" name="project_data" value={JSON.stringify(form)} />
         {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         <Button type="submit" disabled={isPending}>{isPending ? "Salvando..." : submitLabel}</Button>

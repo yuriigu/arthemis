@@ -13,13 +13,11 @@
 }
 
 .createPanel {
-  padding: 20px;
+  padding: 0;
 }
 
-.createPanel h2 {
-  margin: 0 0 16px;
-  font-size: 1rem;
-  font-weight: 600;
+.createPanel > p {
+  padding: 20px;
 }
 
 .listSection {
@@ -81,8 +79,11 @@
 }
 
 @media (max-width: 640px) {
-  .createPanel,
   .recordCard {
+    padding: 16px;
+  }
+
+  .createPanel > p {
     padding: 16px;
   }
 }

@@ -12,8 +12,8 @@ async function AuthenticatedLayout({ children }: { children: ReactNode }) {
     <div className="flex h-screen overflow-hidden bg-background">
       <AppSidebar />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <AppHeader className="min-h-16 shrink-0 px-4 sm:px-6 lg:px-8" />
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
+        <AppHeader showPageInfo />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-4 sm:px-8 sm:py-6 lg:px-10 lg:py-8">{children}</main>
       </div>
     </div>
   );

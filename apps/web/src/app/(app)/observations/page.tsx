@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { ObservationList } from "@/features/observations/observation-list";
 import {
   getSession,
+  getProject,
   listIndicators,
   listMonitoringPeriods,
   listProjects,
@@ -23,22 +24,28 @@ async function ObservationsContent() {
     getSession(token),
   ]);
   const canEdit = session.role !== "visitor";
-  const periodGroups = await Promise.all(
-    projects.map((project) => listMonitoringPeriods(project.id, token)),
+  const [projectDetails, periodGroups] = await Promise.all([
+    Promise.all(projects.map((project) => getProject(project.id, token))),
+    Promise.all(projects.map((project) => listMonitoringPeriods(project.id, token))),
+  ]);
+  const projectNameByIndicatorId = new Map(
+    projectDetails.flatMap((project) =>
+      project.activities.flatMap((activity) =>
+        activity.indicators.map((indicator) => [indicator.id, project.name] as const),
+      ),
+    ),
   );
+  const indicatorsWithProjects = indicators.map((indicator) => ({
+    ...indicator,
+    projectName: projectNameByIndicatorId.get(indicator.id),
+  }));
   const periods = periodGroups.flat();
 
   return (
     <section className="w-full space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Observações</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Acompanhe observações vinculadas aos indicadores.
-        </p>
-      </header>
       <ObservationList
         observations={observations}
-        indicators={indicators}
+        indicators={indicatorsWithProjects}
         periods={periods}
         createAction={canEdit ? createObservationAction : undefined}
         updateAction={canEdit ? updateObservationAction : undefined}

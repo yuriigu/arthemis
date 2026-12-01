@@ -1,6 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
+import {
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart as RechartsLineChart,
+  Pie,
+  PieChart as RechartsPieChart,
+  ResponsiveContainer,
+  Sector,
+  Tooltip as RechartsTooltip,
+  XAxis,
+  YAxis,
+  type TooltipContentProps,
+} from "recharts";
 import {
   Card,
   CardContent,
@@ -12,7 +28,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
-  buildSmoothLinePath,
   formatChartDate,
   formatTooltipMonth,
   getChartBounds,
@@ -23,11 +38,13 @@ export interface LineChartDataPoint {
   date: Date;
   [key: string]: Date | number | null;
 }
+
 export interface LineChartSeries {
   key: string;
   label: string;
   color: string;
 }
+
 export interface LineChartProps {
   title: string;
   description?: string;
@@ -42,11 +59,13 @@ export interface LineChartProps {
   dotted?: boolean;
   dateFormat?: "month" | "day";
 }
+
 export interface PieChartSlice {
   label: string;
   value: number;
   color: string;
 }
+
 export interface PieChartProps {
   title: string;
   description?: string;
@@ -57,18 +76,21 @@ export interface PieChartProps {
   footerDescription?: string;
   className?: string;
 }
+
 export type ChartConfig = Record<string, { label?: string; color?: string }>;
+
 export function ChartContainer({
   className,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+}: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("w-full", className)} {...props} />;
 }
+
 export function ChartTooltip({
   children,
   className,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+}: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       role="tooltip"
@@ -79,6 +101,7 @@ export function ChartTooltip({
     </div>
   );
 }
+
 export const ChartStyle = () => null;
 export { ChartContainer as Container, ChartTooltip as Tooltip };
 
@@ -88,6 +111,95 @@ function formatChartValue(value: number) {
 
 function formatProjectCount(count: number) {
   return `${formatChartValue(count)} ${count === 1 ? "projeto" : "projetos"}`;
+}
+
+function formatDayLabel(date: Date) {
+  return date.toLocaleDateString("pt-BR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function formatAxisDate(
+  value: string | number,
+  dateFormat: "month" | "day",
+  includeYear: boolean,
+) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+
+  if (dateFormat === "month") {
+    return formatChartDate(date, "pt-BR", includeYear);
+  }
+
+  return date
+    .toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "short",
+      ...(includeYear ? { year: "2-digit" as const } : {}),
+      timeZone: "UTC",
+    })
+    .replace(/\.$/, "");
+}
+
+type ChartTooltipState = Partial<TooltipContentProps<number, string>>;
+
+function LineChartTooltip({
+  active,
+  payload,
+  label,
+  dateFormat,
+}: ChartTooltipState & { dateFormat: "month" | "day" }) {
+  if (!active || !payload?.length || label === undefined) return null;
+
+  const date = new Date(String(label));
+  if (!Number.isFinite(date.getTime())) return null;
+
+  const items = payload.flatMap((entry) => {
+    if (typeof entry.value !== "number" || !Number.isFinite(entry.value)) {
+      return [];
+    }
+
+    return [
+      {
+        key: String(entry.dataKey ?? entry.name ?? ""),
+        label: String(entry.name ?? ""),
+        value: entry.value,
+        color: entry.color ?? "var(--primary)",
+      },
+    ];
+  });
+
+  if (!items.length) return null;
+
+  return (
+    <ChartTooltip className="min-w-44 border-border bg-popover px-3.5 py-2 text-xs text-popover-foreground shadow-lg">
+      <p className="mb-1! font-semibold text-foreground">
+        {dateFormat === "day" ? formatDayLabel(date) : formatTooltipMonth(date)}
+      </p>
+      <div className="space-y-1">
+        {items.map((item) => (
+          <div
+            key={item.key}
+            className="flex items-center justify-between gap-3"
+          >
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span
+                className="size-2 rounded-full"
+                style={{ backgroundColor: item.color }}
+              />
+              {item.label}:
+            </span>
+            <strong className="font-semibold tabular-nums text-foreground">
+              {formatChartValue(item.value)}
+            </strong>
+          </div>
+        ))}
+      </div>
+    </ChartTooltip>
+  );
 }
 
 export function LineChart({
@@ -104,61 +216,21 @@ export function LineChart({
   dotted = false,
   dateFormat = "month",
 }: LineChartProps) {
-  const [hoveredPoint, setHoveredPoint] = useState<{
-    index: number;
-    seriesKey?: string;
-  } | null>(null);
-
+  const chartData = useMemo(
+    () =>
+      data.map(({ date, ...point }) => ({
+        ...point,
+        date: date.toISOString(),
+      })),
+    [data],
+  );
   const { min, max, step } = getChartBounds(data, series);
-  const ticks = getIntegerTicks(max, step).reverse(); // Top (max) to bottom (0)
-
+  const ticks = getIntegerTicks(max, step);
   const years = new Set(data.map((row) => row.date.getUTCFullYear()));
   const includeYearInAxis =
     years.size > 1 || data.length > 12 || data.length === 1;
   const labelStep = data.length > 12 ? Math.ceil(data.length / 8) : 1;
-
-  const getPointCoords = (
-    row: LineChartDataPoint,
-    index: number,
-    key: string,
-  ) => {
-    const rawValue = row[key];
-    if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) return null;
-    const x = data.length <= 1 ? 50 : 4 + (index / (data.length - 1)) * 92;
-    const value = Math.max(0, rawValue);
-    const y = 92 - ((value - min) / (max - min || 1)) * 84;
-    return { x, y, value };
-  };
-
-  const seriesPoints = series.map((item) => ({
-    ...item,
-    coords: data.map((row, index) => getPointCoords(row, index, item.key)),
-  }));
-
-  const activePointInfo = (() => {
-    if (hoveredPoint === null || !data[hoveredPoint.index]) return null;
-    const row = data[hoveredPoint.index];
-    const x =
-      data.length <= 1 ? 50 : 4 + (hoveredPoint.index / (data.length - 1)) * 92;
-    const items = series.flatMap((s) => {
-      const coord = getPointCoords(row, hoveredPoint.index, s.key);
-      return coord ? [{ ...s, ...coord }] : [];
-    });
-    const focused = hoveredPoint.seriesKey
-      ? (items.find((item) => item.key === hoveredPoint.seriesKey) ?? items[0])
-      : items.reduce(
-          (highest, item) => (item.y < highest.y ? item : highest),
-          items[0],
-        );
-    return {
-      index: hoveredPoint.index,
-      date: row.date,
-      x,
-      y: focused ? focused.y : 50,
-      focused,
-      items,
-    };
-  })();
+  const axisInterval = data.length > 12 ? labelStep - 1 : 0;
 
   return (
     <Card className={cn("flex flex-col", className)}>
@@ -171,25 +243,27 @@ export function LineChart({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              {series.map((item) => (
-                <span
-                  key={item.key}
-                  className="flex items-center gap-2 text-sm font-medium"
-                >
+            {!data.length && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                {series.map((item) => (
                   <span
-                    className="size-3 rounded-full shadow-xs"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  {item.label}
-                </span>
-              ))}
-            </div>
+                    key={item.key}
+                    className="flex items-center gap-2 text-sm font-medium"
+                  >
+                    <span
+                      className="size-3 rounded-full shadow-xs"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    {item.label}
+                  </span>
+                ))}
+              </div>
+            )}
             {selectedPeriod && periodOptions?.length && onPeriodChange && (
               <div
                 role="group"
                 aria-label="Filtro de período"
-                className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5"
+                className="inline-flex flex-wrap items-center rounded-lg border border-border bg-muted/40 p-0.5"
               >
                 {periodOptions.map((period) => {
                   const isSelected = selectedPeriod === period;
@@ -219,232 +293,97 @@ export function LineChart({
 
       <CardContent className="flex-1 pt-4">
         {data.length ? (
-          <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-[2.25rem_1fr] items-stretch gap-2">
-              {/* Eixo Y com valores inteiros */}
-              <div
-                aria-hidden="true"
-                className="relative h-64 select-none text-right text-xs font-medium text-muted-foreground"
+          <div className="h-72 min-w-0 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <RechartsLineChart
+                data={chartData}
+                margin={{ top: 4, right: 12, bottom: 4, left: 0 }}
+                accessibilityLayer
+                aria-label={title}
               >
-                {ticks.map((tick) => {
-                  const yPercent = 92 - ((tick - min) / (max - min || 1)) * 84;
-                  return (
-                    <span
-                      key={tick}
-                      className="absolute right-1 -translate-y-1/2 tabular-nums"
-                      style={{ top: `${yPercent}%` }}
-                    >
-                      {tick}
-                    </span>
-                  );
-                })}
-              </div>
-
-              {/* Área de plotagem */}
-              <div
-                className="relative h-64 w-full select-none"
-                onMouseLeave={() => setHoveredPoint(null)}
-              >
-                {/* Linhas horizontais tracejadas de referência */}
-                {ticks.map((tick) => {
-                  const yPercent = 92 - ((tick - min) / (max - min || 1)) * 84;
-                  return (
-                    <div
-                      key={tick}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 border-t border-dashed border-border/70"
-                      style={{ top: `${yPercent}%` }}
-                    />
-                  );
-                })}
-
-                {/* Curvas suaves em SVG */}
-                <svg
-                  role="img"
-                  aria-label={title}
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-                >
-                  {seriesPoints.map((item) => {
-                    const points = item.coords.filter(
-                      (point): point is NonNullable<typeof point> =>
-                        point !== null,
-                    );
-                    const pathData =
-                      dateFormat === "day" && points.length < 2
-                        ? ""
-                        : buildSmoothLinePath(points);
-                    return (
-                      <path
-                        key={item.key}
-                        d={pathData}
-                        fill="none"
-                        stroke={item.color}
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeDasharray={
-                          dotted || data.length === 1 ? "4 3" : undefined
-                        }
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    );
-                  })}
-                </svg>
-
-                {/* Linha vertical guia ao passar o mouse */}
-                {activePointInfo && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-[6%] w-px -translate-x-1/2 bg-foreground/20"
-                    style={{ left: `${activePointInfo.x}%` }}
-                  />
-                )}
-
-                {/* Marcadores circulares nos pontos */}
-                {seriesPoints.map((serie, serieIdx) =>
-                  serie.coords.map((point, index) => {
-                    if (!point) return null;
-                    const isHovered =
-                      hoveredPoint?.index === index &&
-                      (!hoveredPoint.seriesKey ||
-                        hoveredPoint.seriesKey === serie.key);
-
-                    // Verifica se outra série anterior tem exatamente o mesmo valor neste mês
-                    const hasOverlap = seriesPoints
-                      .slice(0, serieIdx)
-                      .some(
-                        (prev) => prev.coords[index]?.value === point.value,
-                      );
-
-                    return (
-                      <button
-                        key={`${serie.key}-${index}`}
-                        type="button"
-                        aria-label={`${data[index].date.toLocaleDateString("pt-BR", { timeZone: "UTC" })} - ${serie.label}: ${formatChartValue(point.value)}`}
-                        onMouseEnter={() =>
-                          setHoveredPoint({ index, seriesKey: serie.key })
-                        }
-                        onFocus={() =>
-                          setHoveredPoint({ index, seriesKey: serie.key })
-                        }
-                        onBlur={() => setHoveredPoint(null)}
-                        className={cn(
-                          "group absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-1.5 focus:outline-none",
-                          isHovered ? "z-20" : "z-10",
-                        )}
-                        style={{
-                          left: `${point.x}%`,
-                          top: `${point.y}%`,
-                        }}
-                      >
+                <CartesianGrid
+                  vertical={false}
+                  stroke="var(--border)"
+                  strokeDasharray="4 4"
+                />
+                <XAxis
+                  dataKey="date"
+                  interval={axisInterval}
+                  tickFormatter={(value: string | number) =>
+                    formatAxisDate(value, dateFormat, includeYearInAxis)
+                  }
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={8}
+                  minTickGap={8}
+                />
+                <YAxis
+                  domain={[min, max]}
+                  ticks={ticks}
+                  allowDecimals={false}
+                  tickFormatter={(value: string | number) =>
+                    formatChartValue(Number(value))
+                  }
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={8}
+                  width={36}
+                />
+                <RechartsTooltip
+                  content={<LineChartTooltip dateFormat={dateFormat} />}
+                  cursor={{ stroke: "var(--foreground)", strokeOpacity: 0.2 }}
+                  isAnimationActive={false}
+                />
+                <Legend
+                  verticalAlign="top"
+                  align="right"
+                  height={34}
+                  content={() => (
+                    <div className="flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm font-medium">
+                      {series.map((item) => (
                         <span
-                          className={cn(
-                            "block rounded-full border-2 border-background shadow-sm transition-transform duration-150",
-                            hasOverlap ? "size-2.5" : "size-3",
-                            isHovered && "scale-125 ring-4 ring-foreground/15",
-                          )}
-                          style={{ backgroundColor: serie.color }}
-                        />
-                      </button>
-                    );
-                  }),
-                )}
-
-                {/* Tooltip flutuante estilo card claro */}
-                {activePointInfo && (
-                  <div
-                    role="tooltip"
-                    className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full pb-2.5 transition-all duration-100"
-                    style={{
-                      left: `${Math.min(88, Math.max(12, activePointInfo.x))}%`,
-                      top: `${Math.max(14, activePointInfo.y)}%`,
-                    }}
-                  >
-                    <div className="relative min-w-44 rounded-lg border border-border bg-popover px-3.5 py-2 text-xs text-popover-foreground shadow-lg">
-                      <p className="mb-1! font-semibold text-foreground">
-                        {dateFormat === "day"
-                          ? activePointInfo.date.toLocaleDateString("pt-BR", {
-                              day: "numeric",
-                              month: "long",
-                              year: "numeric",
-                              timeZone: "UTC",
-                            })
-                          : formatTooltipMonth(activePointInfo.date)}
-                      </p>
-                      <div className="space-y-1">
-                        {activePointInfo.items.map((item) => (
-                          <div
-                            key={item.key}
-                            className="flex items-center justify-between gap-3"
-                          >
-                            <span className="flex items-center gap-1.5 text-muted-foreground">
-                              <span
-                                className="size-2 rounded-full"
-                                style={{ backgroundColor: item.color }}
-                              />
-                              {item.label}:
-                            </span>
-                            <strong className="font-semibold tabular-nums text-foreground">
-                              {formatChartValue(item.value)}
-                            </strong>
-                          </div>
-                        ))}
-                      </div>
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-full left-1/2 -translate-x-1/2 border-x-[6px] border-t-[6px] border-x-transparent border-t-popover"
-                      />
+                          key={item.key}
+                          className="flex items-center gap-2"
+                        >
+                          <span
+                            className="size-3 rounded-full shadow-xs"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          {item.label}
+                        </span>
+                      ))}
                     </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Eixo X com meses */}
-            <div className="grid grid-cols-[2.25rem_1fr] gap-2">
-              <div />
-              <div className="relative h-6 w-full select-none text-[11px] font-medium tracking-wider text-muted-foreground">
-                {data.map((row, index) => {
-                  const isFirst = index === 0;
-                  const isLast = index === data.length - 1;
-                  const shouldShow =
-                    data.length <= 12 ||
-                    isFirst ||
-                    isLast ||
-                    (index % labelStep === 0 &&
-                      data.length - 1 - index >= Math.floor(labelStep / 2));
-
-                  if (!shouldShow) return null;
-
-                  const x =
-                    data.length <= 1
-                      ? 50
-                      : 4 + (index / (data.length - 1)) * 92;
-                  return (
-                    <span
-                      key={row.date.toISOString()}
-                      className="absolute top-1 -translate-x-1/2 whitespace-nowrap uppercase"
-                      style={{ left: `${x}%` }}
-                    >
-                      {dateFormat === "day"
-                        ? row.date
-                            .toLocaleDateString("pt-BR", {
-                              day: "2-digit",
-                              month: "short",
-                              ...(includeYearInAxis
-                                ? { year: "2-digit" as const }
-                                : {}),
-                              timeZone: "UTC",
-                            })
-                            .replace(/\.$/, "")
-                        : formatChartDate(row.date, "pt-BR", includeYearInAxis)}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
+                  )}
+                />
+                {series.map((item) => (
+                  <Line
+                    key={item.key}
+                    type="monotone"
+                    dataKey={item.key}
+                    name={item.label}
+                    stroke={item.color}
+                    strokeWidth={2.5}
+                    strokeDasharray={
+                      dotted || data.length === 1 ? "4 3" : undefined
+                    }
+                    dot={{
+                      r: 3,
+                      stroke: "var(--card)",
+                      strokeWidth: 2,
+                    }}
+                    activeDot={{
+                      r: 5,
+                      stroke: "var(--card)",
+                      strokeWidth: 2,
+                    }}
+                    connectNulls={false}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </RechartsLineChart>
+            </ResponsiveContainer>
           </div>
         ) : (
           <div className="grid h-64 place-items-center rounded-lg border border-dashed border-border/60 p-6 text-center">
@@ -467,37 +406,28 @@ export function LineChart({
   );
 }
 
-function donutArcPath(
-  start: number,
-  end: number,
-  outerRadius: number,
-  innerRadius: number,
-) {
-  const outerStart = [
-    50 + outerRadius * Math.cos(start),
-    50 + outerRadius * Math.sin(start),
-  ];
-  const outerEnd = [
-    50 + outerRadius * Math.cos(end),
-    50 + outerRadius * Math.sin(end),
-  ];
-  const innerEnd = [
-    50 + innerRadius * Math.cos(end),
-    50 + innerRadius * Math.sin(end),
-  ];
-  const innerStart = [
-    50 + innerRadius * Math.cos(start),
-    50 + innerRadius * Math.sin(start),
-  ];
-  const largeArc = end - start > Math.PI ? 1 : 0;
+function PieChartTooltip({
+  active,
+  payload,
+  slices,
+  total,
+}: ChartTooltipState & { slices: PieChartSlice[]; total: number }) {
+  const label = payload?.[0]?.name;
+  if (!active || label === undefined || total <= 0) return null;
 
-  return [
-    `M ${outerStart[0]} ${outerStart[1]}`,
-    `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${outerEnd[0]} ${outerEnd[1]}`,
-    `L ${innerEnd[0]} ${innerEnd[1]}`,
-    `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${innerStart[0]} ${innerStart[1]}`,
-    "Z",
-  ].join(" ");
+  const slice = slices.find((item) => item.label === String(label));
+  if (!slice) return null;
+
+  const percentage = Math.round((slice.value / total) * 100);
+
+  return (
+    <ChartTooltip className="rounded-lg border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg">
+      <div className="font-bold tabular-nums">{percentage}%</div>
+      <div className="text-[11px] text-muted-foreground">
+        {formatProjectCount(slice.value)} · {slice.label}
+      </div>
+    </ChartTooltip>
+  );
 }
 
 export function PieChart({
@@ -517,50 +447,7 @@ export function PieChart({
     value: Math.max(0, Number(slice.value) || 0),
   }));
   const total = sanitizedSlices.reduce((sum, slice) => sum + slice.value, 0);
-
-  const arcs = sanitizedSlices
-    .filter((slice) => slice.value > 0)
-    .reduce<{
-      cursor: number;
-      items: Array<{
-        label: string;
-        value: number;
-        percentage: number;
-        color: string;
-        start: number;
-        end: number;
-        midAngle: number;
-      }>;
-    }>(
-      (result, slice) => {
-        const angle = (slice.value / total) * Math.PI * 2;
-        const start = result.cursor;
-        const end = start + angle;
-        const percentage = Math.round((slice.value / total) * 100);
-        return {
-          cursor: end,
-          items: [
-            ...result.items,
-            {
-              ...slice,
-              percentage,
-              start,
-              end,
-              midAngle: start + angle / 2,
-            },
-          ],
-        };
-      },
-      { cursor: -Math.PI / 2, items: [] },
-    ).items;
-
-  const hoveredSlice = hoveredLabel
-    ? (sanitizedSlices.find((s) => s.label === hoveredLabel) ?? null)
-    : null;
-  const hoveredPercentage =
-    hoveredSlice && total > 0
-      ? Math.round((hoveredSlice.value / total) * 100)
-      : 0;
+  const chartSlices = sanitizedSlices.filter((slice) => slice.value > 0);
 
   return (
     <Card className={cn("flex flex-col", className)}>
@@ -575,64 +462,66 @@ export function PieChart({
         {total > 0 ? (
           <>
             <div className="grid items-center gap-6 sm:grid-cols-[minmax(150px,180px)_1fr]">
-              {/* Gráfico de Rosca (Donut Chart) com total central e tooltip */}
-              <div
-                className="relative mx-auto aspect-square w-44 sm:w-44"
-                onMouseLeave={() => setHoveredLabel(null)}
-              >
-                <svg
-                  role="img"
-                  aria-label={`${title}: ${sanitizedSlices
-                    .map((slice) => `${slice.label}: ${slice.value}`)
-                    .join(", ")}`}
-                  viewBox="0 0 100 100"
-                  className="h-full w-full overflow-visible"
-                >
-                  {/* Trilha circular de fundo */}
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="36"
-                    fill="none"
-                    className="stroke-muted/60"
-                    strokeWidth="14"
-                  />
+              <div className="relative mx-auto size-44">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-[7%] rounded-full border-[14px] border-muted/60"
+                />
+                <ResponsiveContainer width="100%" height="100%">
+                  <RechartsPieChart
+                    accessibilityLayer
+                    aria-label={`${title}: ${sanitizedSlices
+                      .map((slice) => `${slice.label}: ${slice.value}`)
+                      .join(", ")}`}
+                  >
+                    <Pie
+                      data={chartSlices}
+                      dataKey="value"
+                      nameKey="label"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius="58%"
+                      outerRadius="86%"
+                      isAnimationActive={false}
+                      onMouseEnter={(entry) =>
+                        setHoveredLabel(String(entry.name ?? ""))
+                      }
+                      onMouseLeave={() => setHoveredLabel(null)}
+                      shape={(props) => {
+                        const label =
+                          typeof props.payload?.label === "string"
+                            ? props.payload.label
+                            : undefined;
+                        const isHovered =
+                          props.isActive ||
+                          (label !== undefined && hoveredLabel === label);
+                        const radiusAdjustment = isHovered ? 1.5 : 0;
 
-                  {arcs.map((slice) => {
-                    const isHovered = hoveredLabel === slice.label;
-                    if (slice.value === total) {
-                      return (
-                        <circle
-                          key={slice.label}
-                          cx="50"
-                          cy="50"
-                          r="36"
-                          fill="none"
-                          stroke={slice.color}
-                          strokeWidth={isHovered ? "15.5" : "14"}
-                          className="cursor-pointer transition-all duration-150"
-                          onMouseEnter={() => setHoveredLabel(slice.label)}
+                        return (
+                          <Sector
+                            {...props}
+                            innerRadius={props.innerRadius - radiusAdjustment}
+                            outerRadius={props.outerRadius + radiusAdjustment}
+                          />
+                        );
+                      }}
+                    >
+                      {chartSlices.map((slice) => (
+                        <Cell key={slice.label} fill={slice.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip
+                      content={
+                        <PieChartTooltip
+                          slices={sanitizedSlices}
+                          total={total}
                         />
-                      );
-                    }
-                    return (
-                      <path
-                        key={slice.label}
-                        d={donutArcPath(
-                          slice.start,
-                          slice.end,
-                          isHovered ? 44.5 : 43,
-                          isHovered ? 28.5 : 29,
-                        )}
-                        fill={slice.color}
-                        className="cursor-pointer transition-all duration-150"
-                        onMouseEnter={() => setHoveredLabel(slice.label)}
-                      />
-                    );
-                  })}
-                </svg>
+                      }
+                      isAnimationActive={false}
+                    />
+                  </RechartsPieChart>
+                </ResponsiveContainer>
 
-                {/* Valor total centralizado na rosca */}
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                   <span className="text-[11px] font-medium text-muted-foreground">
                     {totalLabel}
@@ -641,34 +530,11 @@ export function PieChart({
                     {total.toLocaleString("pt-BR")}
                   </span>
                 </div>
-
-                {/* Tooltip flutuante ao passar o mouse na rosca ou legenda */}
-                {hoveredSlice && (
-                  <div
-                    role="tooltip"
-                    className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 -translate-y-full"
-                  >
-                    <div className="relative rounded-lg border border-border bg-popover px-3 py-1.5 text-xs text-popover-foreground shadow-lg whitespace-nowrap">
-                      <div className="font-bold tabular-nums">
-                        {hoveredPercentage}%
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {formatProjectCount(hoveredSlice.value)} ·{" "}
-                        {hoveredSlice.label}
-                      </div>
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-full left-1/2 -translate-x-1/2 border-x-[5px] border-t-[5px] border-x-transparent border-t-popover"
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
 
-              {/* Lista lateral com cores, quantidades e porcentagens */}
               <div className="space-y-3">
                 {sanitizedSlices.map((slice) => {
-                  const pct =
+                  const percentage =
                     total > 0 ? Math.round((slice.value / total) * 100) : 0;
                   const isHovered = hoveredLabel === slice.label;
                   return (
@@ -695,7 +561,7 @@ export function PieChart({
                           {formatProjectCount(slice.value)}
                         </span>
                         <span className="min-w-10 text-right font-semibold text-foreground">
-                          {pct}%
+                          {percentage}%
                         </span>
                       </div>
                     </div>
@@ -704,7 +570,6 @@ export function PieChart({
               </div>
             </div>
 
-            {/* Rodapé informativo de resumo */}
             <div className="grid grid-cols-2 gap-3 border-t border-border/60 pt-4 text-xs">
               {sanitizedSlices.map((slice) => (
                 <div key={slice.label} className="space-y-0.5">
@@ -752,7 +617,7 @@ export function MetricCard({
   className,
 }: {
   title: string;
-  value: React.ReactNode;
+  value: ReactNode;
   description?: string;
   className?: string;
 }) {

@@ -31,14 +31,6 @@ async function ProjectsContent({
 
   return (
     <section className="w-full space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Projetos</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {canEdit
-            ? "Cadastre e consulte os projetos vinculados às organizações."
-            : "Consulte os projetos vinculados às organizações."}
-        </p>
-      </header>
       {params.success && successMessages[params.success] && (
         <p role="status" className="rounded-md border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
           {successMessages[params.success]}

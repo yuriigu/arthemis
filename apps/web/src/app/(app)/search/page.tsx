@@ -29,10 +29,6 @@ async function SearchContent() {
 
   return (
     <section className="w-full space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Busca Geral</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Pesquise projetos, organizações e usuários disponíveis para sua conta.</p>
-      </header>
       {usersUnavailable && (
         <p role="status" className="rounded-md border border-border bg-secondary px-4 py-3 text-sm text-foreground">
           A API restringiu a consulta de usuários para o perfil atual.

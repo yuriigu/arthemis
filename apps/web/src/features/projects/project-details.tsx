@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { transitionProjectAction } from "@/features/projects/actions";
 import { NEXT_STATUS, PROJECT_STATUS_LABEL } from "@/lib/types";
 import { COMPONENT_LABEL, DIRECTION_LABEL } from "@/lib/types";
+import { formatEcosystemLabel } from "./location-label";
 
 interface Location {
   id: string;
@@ -305,10 +306,7 @@ export function ProjectDetails({
     new Set(
       project.locations
         .map((location) => {
-          const ecosystemDisplay =
-            location.ecosystem && location.ecosystemCode
-              ? `${location.ecosystem} (${location.ecosystemCode})`
-              : (location.ecosystem || location.ecosystemCode);
+          const ecosystemDisplay = formatEcosystemLabel(location);
           return [location.country, ecosystemDisplay].filter(Boolean).join(" · ");
         })
         .filter(Boolean),
@@ -330,7 +328,7 @@ export function ProjectDetails({
       </Link>
       <header className="space-y-4 rounded-lg border border-border bg-card p-6">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">{project.name}</h1>
+          <h2 className="text-2xl font-semibold">{project.name}</h2>
           <Badge variant="secondary">{PROJECT_STATUS_LABEL[status]}</Badge>
         </div>
         <div className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
@@ -345,7 +343,7 @@ export function ProjectDetails({
           </p>
           <p className="sm:col-span-2">
             <strong className="text-foreground">Localização:</strong>{" "}
-            {locationSummary.join("; ") || "Não informada"}
+            {locationSummary.join("; ") || "—"}
           </p>
         </div>
         {project.justification && (
@@ -513,10 +511,7 @@ export function ProjectDetails({
                             {activity.activityLocations.map(({ location }) => (
                               <li key={location.id}>
                                 {location.country || "—"} ·{" "}
-                                {location.ecosystem || "—"}
-                                {location.ecosystemCode
-                                  ? ` (${location.ecosystemCode})`
-                                  : ""}{" "}
+                                {formatEcosystemLabel(location, "—")}{" "}
                                 · {location.extent ?? "—"} ha
                               </li>
                             ))}
@@ -646,38 +641,42 @@ export function ProjectDetails({
           )}
         </div>
       </section>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <section className="space-y-4 rounded-lg border border-border bg-card p-6">
+        <h2 className="text-lg font-semibold">Períodos de monitoramento</h2>
+        <ul className="space-y-2 text-sm">
+          {periods.map((period) => (
+            <li key={period.id} className="flex flex-wrap items-center gap-3">
+              <span>
+                {period.startDate.slice(0, 10)} a {period.endDate.slice(0, 10)} ·
+                ano T {period.yearT}
+                {period.verified ? " · verificado" : ""}
+              </span>
+              {!period.verified && role === "admin" ? (
+                <form action={verifyPeriodAction}>
+                  <input type="hidden" name="id" value={period.id} />
+                  <input type="hidden" name="projectId" value={project.id} />
+                  <Button type="submit" size="sm">
+                    Marcar como verificado
+                  </Button>
+                </form>
+              ) : null}
+            </li>
+          ))}
+        </ul>
 
-<section className="space-y-4 rounded-lg border border-border bg-card p-6">
-  <h2 className="text-lg font-semibold">Períodos de monitoramento</h2>
-  <ul className="space-y-2 text-sm">
-    {periods.map((period) => (
-      <li key={period.id} className="flex flex-wrap items-center gap-3">
-        <span>
-          {period.startDate.slice(0, 10)} a {period.endDate.slice(0, 10)} · ano T {period.yearT}
-          {period.verified ? " · verificado" : ""}
-        </span>
-        {!period.verified && role === "admin" ? (
-          <form action={verifyPeriodAction}>
-            <input type="hidden" name="id" value={period.id} />
+        {role === "admin" || role === "manager" ? (
+          <form
+            action={createPeriodAction}
+            className="grid gap-3 sm:grid-cols-4"
+          >
             <input type="hidden" name="projectId" value={project.id} />
-            <Button type="submit" size="sm">Marcar como verificado</Button>
+            <Input type="date" name="startDate" required />
+            <Input type="date" name="endDate" required />
+            <Input type="number" name="yearT" placeholder="Ano T" required />
+            <Button type="submit">Criar período</Button>
           </form>
         ) : null}
-      </li>
-    ))}
-  </ul>
-
-  {role === "admin" || role === "manager" ? (
-    <form action={createPeriodAction} className="grid gap-3 sm:grid-cols-4">
-      <input type="hidden" name="projectId" value={project.id} />
-      <Input type="date" name="startDate" required />
-      <Input type="date" name="endDate" required />
-      <Input type="number" name="yearT" placeholder="Ano T" required />
-      <Button type="submit">Criar período</Button>
-        </form>
-      ) : null}
-    </section>
+      </section>
     </article>
     
   );
