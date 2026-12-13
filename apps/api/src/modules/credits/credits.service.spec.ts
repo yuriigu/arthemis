@@ -845,4 +845,223 @@ describe('CreditsService', () => {
       );
     }
   });
+
+  describe('validação da sequência e ausência de dados', () => {
+    const buildProjectWithIndicators = (
+      indicators: Array<Record<string, unknown>>,
+    ) => ({
+      lifetimeStart: new Date('2025-01-01'),
+      locations: [{ id: 'loc1', extent: 100 }],
+      activities: [{ indicators }],
+    });
+
+    const validIndicatorWithObs = (date: Date, valueBaseline: number | null) => ({
+      id: 'ind1',
+      valueBaseline,
+      valueReference: 1,
+      threshold: null,
+      direction: Direction.increases_with_condition,
+      component: IndicatorComponent.structure,
+      locationId: 'loc1',
+      observations: [{ date, value: 0.75 }],
+    });
+
+    it('lança BadRequestException quando o primeiro período não possui indicadores com baseline válido', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p1,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2025-06-01'), null),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([p1]);
+
+      await expect(service.calculate('p1', -0.01, 0.1)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
+
+    it('lança BadRequestException quando o período anterior não possui CreditResult calculado', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p2,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2026-06-01'), 0.5),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2]);
+
+      await expect(service.calculate('p2', -0.01, 0.1)).rejects.toThrow(
+        'O período anterior ainda não possui resultado de crédito calculado',
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
+
+    it('impede o cálculo fora de sequência ao pular um período intermediário sem cálculo', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2024-01-01'),
+        endDate: new Date('2024-12-31'),
+        yearT: 2024,
+        verified: true,
+        creditResult: { id: 'cr1', periodId: 'p1', qhaGross: 50, b: -0.01 },
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      };
+      const p3 = {
+        id: 'p3',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p3,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2026-06-01'), 0.5),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2, p3]);
+
+      await expect(service.calculate('p3', -0.01, 0.1)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
+
+    it('impede o cálculo de período desconectado da sequência (com intervalo entre datas)', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: true,
+        creditResult: { id: 'cr1', periodId: 'p1', qhaGross: 50, b: -0.01 },
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2026-02-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p2,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2026-06-01'), 0.5),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2]);
+
+      await expect(service.calculate('p2', -0.01, 0.1)).rejects.toThrow(
+        'Período desconectado da sequência do projeto: há intervalo entre períodos consecutivos',
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
+
+    it('impede o cálculo quando há sobreposição entre períodos do projeto', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: true,
+        creditResult: { id: 'cr1', periodId: 'p1', qhaGross: 50, b: -0.01 },
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2025-12-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p2,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2026-06-01'), 0.5),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2]);
+
+      await expect(service.calculate('p2', -0.01, 0.1)).rejects.toThrow(
+        'Período fora de sequência: há sobreposição entre períodos do projeto',
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
+
+    it('impede o cálculo quando o ano T é anterior ao do período precedente', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2026,
+        verified: true,
+        creditResult: { id: 'cr1', periodId: 'p1', qhaGross: 50, b: -0.01 },
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p2,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2026-06-01'), 0.5),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2]);
+
+      await expect(service.calculate('p2', -0.01, 0.1)).rejects.toThrow(
+        'Período fora de sequência: o ano T não pode ser anterior ao do período precedente',
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
+  });
 });

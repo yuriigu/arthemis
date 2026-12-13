@@ -211,15 +211,7 @@ export function computeElapsedYears(input: {
 export class CreditsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /**
-   * Identifica se o período é o primeiro do projeto ou um período subsequente,
-   * retornando o período imediatamente anterior do mesmo projeto na ordem
-   * cronológica (`startDate: 'asc'`).
-   *
-   * Segue a continuidade cronológica exigida pela seção 8.1.1 do
-   * Nature Framework v1.0, sem pular períodos intermediários.
-   */
-  async findPreviousPeriod(projectId: string, periodId: string) {
+  private async loadProjectPeriods(projectId: string, periodId: string) {
     const periods = await this.prisma.monitoringPeriod.findMany({
       where: { projectId },
       orderBy: { startDate: 'asc' },
@@ -235,9 +227,86 @@ export class CreditsService {
     const previousPeriod = isFirstPeriod ? null : periods[currentIndex - 1];
 
     return {
+      periods,
+      currentIndex,
       isFirstPeriod,
       previousPeriod,
     };
+  }
+
+  /**
+   * Identifica se o período é o primeiro do projeto ou um período subsequente,
+   * retornando o período imediatamente anterior do mesmo projeto na ordem
+   * cronológica (`startDate: 'asc'`).
+   *
+   * Segue a continuidade cronológica exigida pela seção 8.1.1 do
+   * Nature Framework v1.0, sem pular períodos intermediários.
+   */
+  async findPreviousPeriod(projectId: string, periodId: string) {
+    const { isFirstPeriod, previousPeriod } = await this.loadProjectPeriods(
+      projectId,
+      periodId,
+    );
+
+    return {
+      isFirstPeriod,
+      previousPeriod,
+    };
+  }
+
+  /**
+   * Valida a integridade da sequência cronológica de períodos até o período
+   * atual (Nature Framework v1.0, seção 8.1.1):
+   * - Sem sobreposição com períodos anteriores;
+   * - Sem lacunas (períodos desconectados);
+   * - Ano T não regressivo;
+   * - Todos os períodos precedentes com `CreditResult` calculado.
+   */
+  private assertValidPeriodSequence(
+    periods: Array<{
+      id: string;
+      startDate?: Date | null;
+      endDate?: Date | null;
+      yearT: number;
+      creditResult: unknown;
+    }>,
+    currentIndex: number,
+  ): void {
+    for (let i = 0; i < currentIndex; i++) {
+      const prev = periods[i];
+      const next = periods[i + 1];
+
+      if (next.startDate && prev.endDate) {
+        if (next.startDate <= prev.endDate) {
+          throw new BadRequestException(
+            'Período fora de sequência: há sobreposição entre períodos do projeto',
+          );
+        }
+
+        const expectedNextDay = new Date(prev.endDate);
+        expectedNextDay.setUTCDate(expectedNextDay.getUTCDate() + 1);
+        if (
+          next.startDate.toISOString().slice(0, 10) !==
+          expectedNextDay.toISOString().slice(0, 10)
+        ) {
+          throw new BadRequestException(
+            'Período desconectado da sequência do projeto: há intervalo entre períodos consecutivos',
+          );
+        }
+      }
+
+      if (next.yearT < prev.yearT) {
+        throw new BadRequestException(
+          'Período fora de sequência: o ano T não pode ser anterior ao do período precedente',
+        );
+      }
+
+      if (!prev.creditResult) {
+        throw new BadRequestException(
+          'O período anterior ainda não possui resultado de crédito calculado',
+        );
+      }
+    }
   }
 
   private computeBaselineCa0(
@@ -268,7 +337,9 @@ export class CreditsService {
           indicator.valueBaseline === null ||
           indicator.valueReference === null ||
           indicator.direction === null ||
-          indicator.component === null
+          indicator.component === null ||
+          (indicator.direction === Direction.decreases_with_condition &&
+            indicator.threshold === null)
         ) {
           continue;
         }
@@ -284,6 +355,12 @@ export class CreditsService {
         });
         baselineByLocation.set(locId, inds);
       }
+    }
+
+    if (baselineByLocation.size === 0) {
+      throw new BadRequestException(
+        'O primeiro período exige ao menos um indicador com baseline válido para cálculo',
+      );
     }
 
     let ca0 = 0;
@@ -425,10 +502,10 @@ export class CreditsService {
     const caT =
       round(panelCas.reduce((a, c) => a + c, 0) / panelCas.length, 3);
 
-    const { isFirstPeriod, previousPeriod } = await this.findPreviousPeriod(
-      period.projectId,
-      period.id,
-    );
+    const { periods, currentIndex, isFirstPeriod, previousPeriod } =
+      await this.loadProjectPeriods(period.projectId, period.id);
+
+    this.assertValidPeriodSequence(periods, currentIndex);
 
     let ca0: number;
     let effectiveB: number;
