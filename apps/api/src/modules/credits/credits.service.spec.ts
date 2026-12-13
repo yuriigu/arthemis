@@ -1063,6 +1063,30 @@ describe('CreditsService', () => {
       );
       expect(creditResult.upsert).not.toHaveBeenCalled();
     });
+
+    it('lança NotFoundException ao calcular período ausente na sequência do projeto', async () => {
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findUnique.mockResolvedValue({
+        ...p2,
+        project: buildProjectWithIndicators([
+          validIndicatorWithObs(new Date('2026-06-01'), 0.5),
+        ]),
+      });
+      monitoringPeriod.findMany.mockResolvedValue([]);
+
+      await expect(service.calculate('p2', -0.01, 0.1)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(creditResult.upsert).not.toHaveBeenCalled();
+    });
   });
 
   describe('recálculo de créditos (upsert)', () => {
