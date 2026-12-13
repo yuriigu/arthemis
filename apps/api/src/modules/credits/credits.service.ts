@@ -122,6 +122,91 @@ export function computeCredits(
   return { nbo, nc, buffer, nnc };
 }
 
+export const CALENDAR_YEAR_THRESHOLD = 1900;
+const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+
+/**
+ * Determina o parâmetro `t` (anos decorridos) conforme seção 7.6.8 (p. 94) do
+ * Nature Framework v1.0:
+ * - Primeiro período: anos decorridos desde o início do projeto.
+ * - Períodos subsequentes: anos decorridos desde o período/verificação anterior.
+ *
+ * Quando `yearT` representa um ano calendário (>= 1900, ex.: 2025, 2026),
+ * calcula o intervalo entre anos/datas sem jamais usar o ano bruto como `t`.
+ */
+export function computeElapsedYears(input: {
+  yearT: number;
+  startDate?: Date | null;
+  endDate?: Date | null;
+  projectLifetimeStart?: Date | null;
+  previousPeriod: {
+    yearT: number;
+    endDate?: Date | null;
+  } | null;
+}): number {
+  const { yearT, startDate, endDate, projectLifetimeStart, previousPeriod } =
+    input;
+
+  if (yearT < CALENDAR_YEAR_THRESHOLD) {
+    if (
+      previousPeriod &&
+      previousPeriod.yearT < CALENDAR_YEAR_THRESHOLD &&
+      yearT > previousPeriod.yearT
+    ) {
+      return yearT - previousPeriod.yearT;
+    }
+    return yearT;
+  }
+
+  if (previousPeriod) {
+    if (
+      previousPeriod.yearT >= CALENDAR_YEAR_THRESHOLD &&
+      yearT > previousPeriod.yearT
+    ) {
+      return yearT - previousPeriod.yearT;
+    }
+
+    if (previousPeriod.endDate && endDate) {
+      const diffMs = endDate.getTime() - previousPeriod.endDate.getTime();
+      if (diffMs > 0) {
+        return round(diffMs / MS_PER_YEAR, 3);
+      }
+    }
+  } else {
+    const referenceStart = projectLifetimeStart ?? startDate ?? null;
+    if (referenceStart) {
+      const startYear = referenceStart.getUTCFullYear();
+      if (yearT > startYear) {
+        return yearT - startYear;
+      }
+
+      if (endDate) {
+        const nextDayAfterEnd = new Date(endDate);
+        nextDayAfterEnd.setUTCDate(nextDayAfterEnd.getUTCDate() + 1);
+        const fullYearDiff = nextDayAfterEnd.getUTCFullYear() - startYear;
+        if (fullYearDiff > 0) {
+          return fullYearDiff;
+        }
+        const diffMs = nextDayAfterEnd.getTime() - referenceStart.getTime();
+        if (diffMs > 0) {
+          return round(diffMs / MS_PER_YEAR, 3);
+        }
+      }
+    }
+  }
+
+  if (startDate && endDate) {
+    const nextDayAfterEnd = new Date(endDate);
+    nextDayAfterEnd.setUTCDate(nextDayAfterEnd.getUTCDate() + 1);
+    const diffMs = nextDayAfterEnd.getTime() - startDate.getTime();
+    if (diffMs > 0) {
+      return round(diffMs / MS_PER_YEAR, 3);
+    }
+  }
+
+  return 1;
+}
+
 @Injectable()
 export class CreditsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -345,21 +430,40 @@ export class CreditsService {
       period.id,
     );
 
-    // Etapa 2: diferencia primeiro período de períodos subsequentes preservando
-    // o uso dos baselines dos indicadores e as fórmulas atuais até a Etapa 3.
     let ca0: number;
+    let effectiveB: number;
+
     if (isFirstPeriod) {
       ca0 = this.computeBaselineCa0(project.activities, ecosystemExtent);
+      effectiveB = b;
     } else {
-      void previousPeriod;
-      ca0 = this.computeBaselineCa0(project.activities, ecosystemExtent);
+      if (!previousPeriod?.creditResult) {
+        throw new BadRequestException(
+          'O período anterior ainda não possui resultado de crédito calculado',
+        );
+      }
+
+      // Simplificação da implementação atual do Arthemis: utiliza o qhaGross do
+      // resultado anterior como baseline efetiva (em vez do último painel isolado
+      // previsto na seção 7.6.13, item 1 do Nature Framework v1.0).
+      ca0 = previousPeriod.creditResult.qhaGross;
+      // Seção 7.6.13, item 2: utiliza o parâmetro dinâmico B do período anterior.
+      effectiveB = previousPeriod.creditResult.b;
     }
+
+    const t = computeElapsedYears({
+      yearT: period.yearT,
+      startDate: period.startDate,
+      endDate: period.endDate,
+      projectLifetimeStart: project.lifetimeStart,
+      previousPeriod: isFirstPeriod ? null : previousPeriod,
+    });
 
     const credits = computeCredits({
       ca0,
       caT,
-      t: period.yearT,
-      b,
+      t,
+      b: effectiveB,
       leakage,
     });
 

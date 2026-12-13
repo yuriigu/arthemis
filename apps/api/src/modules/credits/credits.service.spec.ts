@@ -10,6 +10,7 @@ import {
   computeC,
   computeCa,
   computeCredits,
+  computeElapsedYears,
   computeSI,
   round,
   setRoundingMode,
@@ -295,6 +296,66 @@ describe('computeCredits', () => {
   });
 });
 
+describe('computeElapsedYears', () => {
+  it('mantém yearT relativo no primeiro período (ex.: t = 5)', () => {
+    expect(
+      computeElapsedYears({
+        yearT: 5,
+        previousPeriod: null,
+      }),
+    ).toBe(5);
+  });
+
+  it('calcula anos decorridos no primeiro período quando yearT é ano calendário', () => {
+    expect(
+      computeElapsedYears({
+        yearT: 2030,
+        projectLifetimeStart: new Date('2025-01-01'),
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2029-12-31'),
+        previousPeriod: null,
+      }),
+    ).toBe(5);
+
+    // Período de 1 ano rotulado com o próprio ano inicial (ex.: seed 2025-01-01 a 2025-12-31)
+    expect(
+      computeElapsedYears({
+        yearT: 2025,
+        projectLifetimeStart: new Date('2025-01-01'),
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        previousPeriod: null,
+      }),
+    ).toBe(1);
+  });
+
+  it('calcula anos decorridos desde o período anterior usando diferença de anos calendário', () => {
+    expect(
+      computeElapsedYears({
+        yearT: 2026,
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        previousPeriod: {
+          yearT: 2025,
+          endDate: new Date('2025-12-31'),
+        },
+      }),
+    ).toBe(1);
+
+    expect(
+      computeElapsedYears({
+        yearT: 2030,
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2030-12-31'),
+        previousPeriod: {
+          yearT: 2025,
+          endDate: new Date('2025-12-31'),
+        },
+      }),
+    ).toBe(5);
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /*  Testes do service (integração com Prisma mockado)                   */
 /* ------------------------------------------------------------------ */
@@ -538,6 +599,184 @@ describe('CreditsService', () => {
         create: expect.objectContaining({
           qhaGross: 75,
           nbo: 22.275,
+        }),
+      }),
+    );
+  });
+
+  it('no primeiro período com yearT calendário (ex.: 2025), calcula t como anos decorridos e não usa 2025 diretamente', async () => {
+    const obs = {
+      date: new Date('2025-06-01'),
+      value: 0.75,
+    };
+    monitoringPeriod.findUnique.mockResolvedValue({
+      id: 'p1',
+      projectId: 'proj1',
+      startDate: new Date('2025-01-01'),
+      endDate: new Date('2025-12-31'),
+      yearT: 2025,
+      project: {
+        lifetimeStart: new Date('2025-01-01'),
+        locations: [{ id: 'loc1', extent: 100 }],
+        activities: [
+          {
+            indicators: [
+              {
+                id: 'ind1',
+                valueBaseline: 0.5,
+                valueReference: 1,
+                threshold: null,
+                direction: Direction.increases_with_condition,
+                component: IndicatorComponent.structure,
+                locationId: 'loc1',
+                observations: [obs],
+              },
+              {
+                id: 'ind2',
+                valueBaseline: 0.5,
+                valueReference: 1,
+                threshold: null,
+                direction: Direction.increases_with_condition,
+                component: IndicatorComponent.composition,
+                locationId: 'loc1',
+                observations: [obs],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    monitoringPeriod.findMany.mockResolvedValue([
+      {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      },
+    ]);
+    creditResult.upsert.mockResolvedValue({ id: 'cr1', periodId: 'p1' });
+
+    await service.calculate('p1', -0.01, 0.1);
+
+    // ca0 = 50, caT = 75, t = 1, b = -0.01, leakage = 0.1
+    // nbo = (75 - 50 * (1 + 1 * -0.01)) * 0.9 = (75 - 49.5) * 0.9 = 22.95
+    // nc = 2295, buffer = 459, nnc = 1836
+    expect(creditResult.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { periodId: 'p1' },
+        create: expect.objectContaining({
+          qhaGross: 75,
+          b: -0.01,
+          leakage: 0.1,
+          nbo: 22.95,
+          nc: 2295,
+          buffer: 459,
+          nnc: 1836,
+        }),
+      }),
+    );
+  });
+
+  it('em período subsequente, usa qhaGross e b do resultado anterior, calcula t pela diferença de anos e não recomputa baseline inicial', async () => {
+    const obs = {
+      date: new Date('2026-06-01'),
+      value: 0.75,
+    };
+    const p1 = {
+      id: 'p1',
+      projectId: 'proj1',
+      startDate: new Date('2025-01-01'),
+      endDate: new Date('2025-12-31'),
+      yearT: 2025,
+      verified: true,
+      creditResult: {
+        id: 'cr1',
+        periodId: 'p1',
+        qhaGross: 50,
+        b: -0.01,
+        leakage: 0.1,
+        nbo: 10,
+        nc: 1000,
+        buffer: 200,
+        nnc: 800,
+      },
+    };
+    const p2 = {
+      id: 'p2',
+      projectId: 'proj1',
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2026-12-31'),
+      yearT: 2026,
+      verified: false,
+      creditResult: null,
+    };
+
+    monitoringPeriod.findUnique.mockResolvedValue({
+      ...p2,
+      project: {
+        lifetimeStart: new Date('2025-01-01'),
+        locations: [{ id: 'loc1', extent: 100 }],
+        activities: [
+          {
+            indicators: [
+              {
+                id: 'ind1',
+                // Baseline inicial diferente/ausente não deve ser recomputado no período subsequente
+                valueBaseline: null,
+                valueReference: 1,
+                threshold: null,
+                direction: Direction.increases_with_condition,
+                component: IndicatorComponent.structure,
+                locationId: 'loc1',
+                observations: [obs],
+              },
+              {
+                id: 'ind2',
+                valueBaseline: 0.1,
+                valueReference: 1,
+                threshold: null,
+                direction: Direction.increases_with_condition,
+                component: IndicatorComponent.composition,
+                locationId: 'loc1',
+                observations: [obs],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    monitoringPeriod.findMany.mockResolvedValue([p1, p2]);
+    creditResult.upsert.mockResolvedValue({ id: 'cr2', periodId: 'p2' });
+
+    // Novo b (-0.02) é salvo para o próximo período; o cálculo atual usa b anterior (-0.01)
+    await service.calculate('p2', -0.02, 0.1);
+
+    // ca0 = 50 (p1.creditResult.qhaGross), caT = 75, t = 2026 - 2025 = 1, b = -0.01
+    // nbo = (75 - 50 * (1 + 1 * -0.01)) * 0.9 = 22.95 -> nc = 2295, buffer = 459, nnc = 1836
+    expect(creditResult.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { periodId: 'p2' },
+        create: expect.objectContaining({
+          periodId: 'p2',
+          qhaGross: 75,
+          b: -0.02,
+          leakage: 0.1,
+          nbo: 22.95,
+          nc: 2295,
+          buffer: 459,
+          nnc: 1836,
+        }),
+        update: expect.objectContaining({
+          qhaGross: 75,
+          b: -0.02,
+          leakage: 0.1,
+          nbo: 22.95,
+          nc: 2295,
+          buffer: 459,
+          nnc: 1836,
         }),
       }),
     );
