@@ -1064,4 +1064,255 @@ describe('CreditsService', () => {
       expect(creditResult.upsert).not.toHaveBeenCalled();
     });
   });
+
+  describe('recálculo de créditos (upsert)', () => {
+    it('cria o registro no primeiro cálculo e atualiza o mesmo registro ao recalcular sem duplicar', async () => {
+      const store = new Map<string, Record<string, unknown>>();
+      creditResult.upsert.mockImplementation(async (args: unknown) => {
+        const { where, create, update } = args as {
+          where: { periodId: string };
+          create: Record<string, unknown>;
+          update: Record<string, unknown>;
+        };
+        const existing = store.get(where.periodId);
+        const saved = existing
+          ? { ...existing, ...update }
+          : { id: `cr-${store.size + 1}`, ...create };
+        store.set(where.periodId, saved);
+        return saved;
+      });
+
+      const buildFirstPeriod = (obsValue: number) => ({
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        project: {
+          lifetimeStart: new Date('2025-01-01'),
+          locations: [{ id: 'loc1', extent: 100 }],
+          activities: [
+            {
+              indicators: [
+                {
+                  id: 'ind1',
+                  valueBaseline: 0.5,
+                  valueReference: 1,
+                  threshold: null,
+                  direction: Direction.increases_with_condition,
+                  component: IndicatorComponent.structure,
+                  locationId: 'loc1',
+                  observations: [{ date: new Date('2025-06-01'), value: obsValue }],
+                },
+                {
+                  id: 'ind2',
+                  valueBaseline: 0.5,
+                  valueReference: 1,
+                  threshold: null,
+                  direction: Direction.increases_with_condition,
+                  component: IndicatorComponent.composition,
+                  locationId: 'loc1',
+                  observations: [{ date: new Date('2025-06-01'), value: obsValue }],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      monitoringPeriod.findMany.mockResolvedValue([
+        {
+          id: 'p1',
+          projectId: 'proj1',
+          startDate: new Date('2025-01-01'),
+          endDate: new Date('2025-12-31'),
+          yearT: 2025,
+          verified: false,
+          creditResult: null,
+        },
+      ]);
+
+      // 1º cálculo: ca0 = 50, caT = 75, t = 1, b = -0.01, leakage = 0.1 -> nbo = 22.95
+      monitoringPeriod.findUnique.mockResolvedValueOnce(buildFirstPeriod(0.75));
+      const firstResult = (await service.calculate('p1', -0.01, 0.1)) as Record<
+        string,
+        unknown
+      >;
+
+      expect(store.size).toBe(1);
+      expect(firstResult).toMatchObject({
+        id: 'cr-1',
+        periodId: 'p1',
+        qhaGross: 75,
+        b: -0.01,
+        leakage: 0.1,
+        nbo: 22.95,
+        nc: 2295,
+        buffer: 459,
+        nnc: 1836,
+      });
+
+      // Recálculo com novos dados: ca0 = 50, caT = 80, t = 1, b = -0.02, leakage = 0.1
+      // nbo = (80 - 50 * 0.98) * 0.9 = (80 - 49) * 0.9 = 27.9 -> nc = 2790, buffer = 558, nnc = 2232
+      monitoringPeriod.findUnique.mockResolvedValueOnce(buildFirstPeriod(0.8));
+      const updatedResult = (await service.calculate(
+        'p1',
+        -0.02,
+        0.1,
+      )) as Record<string, unknown>;
+
+      expect(store.size).toBe(1);
+      expect(updatedResult).toMatchObject({
+        id: 'cr-1',
+        periodId: 'p1',
+        qhaGross: 80,
+        b: -0.02,
+        leakage: 0.1,
+        nbo: 27.9,
+        nc: 2790,
+        buffer: 558,
+        nnc: 2232,
+      });
+    });
+
+    it('recalcula período subsequente atualizando o mesmo registro e respeitando o resultado anterior atualizado', async () => {
+      const store = new Map<string, Record<string, unknown>>();
+      creditResult.upsert.mockImplementation(async (args: unknown) => {
+        const { where, create, update } = args as {
+          where: { periodId: string };
+          create: Record<string, unknown>;
+          update: Record<string, unknown>;
+        };
+        const existing = store.get(where.periodId);
+        const saved = existing
+          ? { ...existing, ...update }
+          : { id: `cr-p2`, ...create };
+        store.set(where.periodId, saved);
+        return saved;
+      });
+
+      const buildSecondPeriod = () => ({
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        project: {
+          lifetimeStart: new Date('2025-01-01'),
+          locations: [{ id: 'loc1', extent: 100 }],
+          activities: [
+            {
+              indicators: [
+                {
+                  id: 'ind1',
+                  valueBaseline: null,
+                  valueReference: 1,
+                  threshold: null,
+                  direction: Direction.increases_with_condition,
+                  component: IndicatorComponent.structure,
+                  locationId: 'loc1',
+                  observations: [{ date: new Date('2026-06-01'), value: 0.75 }],
+                },
+                {
+                  id: 'ind2',
+                  valueBaseline: null,
+                  valueReference: 1,
+                  threshold: null,
+                  direction: Direction.increases_with_condition,
+                  component: IndicatorComponent.composition,
+                  locationId: 'loc1',
+                  observations: [{ date: new Date('2026-06-01'), value: 0.75 }],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      // 1º cálculo de p2 baseado em p1 (qhaGross = 50, b = -0.01)
+      monitoringPeriod.findUnique.mockResolvedValueOnce(buildSecondPeriod());
+      monitoringPeriod.findMany.mockResolvedValueOnce([
+        {
+          id: 'p1',
+          projectId: 'proj1',
+          startDate: new Date('2025-01-01'),
+          endDate: new Date('2025-12-31'),
+          yearT: 2025,
+          verified: true,
+          creditResult: { id: 'cr-p1', periodId: 'p1', qhaGross: 50, b: -0.01 },
+        },
+        {
+          id: 'p2',
+          projectId: 'proj1',
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2026-12-31'),
+          yearT: 2026,
+          verified: false,
+          creditResult: null,
+        },
+      ]);
+
+      const initialP2 = (await service.calculate('p2', -0.02, 0.1)) as Record<
+        string,
+        unknown
+      >;
+      expect(store.size).toBe(1);
+      expect(initialP2).toMatchObject({
+        id: 'cr-p2',
+        periodId: 'p2',
+        qhaGross: 75,
+        b: -0.02,
+        nbo: 22.95,
+        nc: 2295,
+        buffer: 459,
+        nnc: 1836,
+      });
+
+      // Recálculo de p2 após atualização de p1 (qhaGross = 60, b = -0.02) e novo leakage = 0.05
+      // ca0 = 60, caT = 75, t = 1, b = -0.02 -> (75 - 60 * 0.98) * 0.95 = 16.2 * 0.95 = 15.39
+      // nc = 1539, buffer = 307, nnc = 1232
+      monitoringPeriod.findUnique.mockResolvedValueOnce(buildSecondPeriod());
+      monitoringPeriod.findMany.mockResolvedValueOnce([
+        {
+          id: 'p1',
+          projectId: 'proj1',
+          startDate: new Date('2025-01-01'),
+          endDate: new Date('2025-12-31'),
+          yearT: 2025,
+          verified: true,
+          creditResult: { id: 'cr-p1', periodId: 'p1', qhaGross: 60, b: -0.02 },
+        },
+        {
+          id: 'p2',
+          projectId: 'proj1',
+          startDate: new Date('2026-01-01'),
+          endDate: new Date('2026-12-31'),
+          yearT: 2026,
+          verified: false,
+          creditResult: initialP2,
+        },
+      ]);
+
+      const recalculatedP2 = (await service.calculate(
+        'p2',
+        -0.015,
+        0.05,
+      )) as Record<string, unknown>;
+
+      expect(store.size).toBe(1);
+      expect(recalculatedP2).toMatchObject({
+        id: 'cr-p2',
+        periodId: 'p2',
+        qhaGross: 75,
+        b: -0.015,
+        leakage: 0.05,
+        nbo: 15.39,
+        nc: 1539,
+        buffer: 307,
+        nnc: 1232,
+      });
+    });
+  });
 });
