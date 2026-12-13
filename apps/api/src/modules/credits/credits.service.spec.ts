@@ -302,6 +302,7 @@ describe('computeCredits', () => {
 describe('CreditsService', () => {
   const monitoringPeriod = {
     findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+    findMany: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
   };
   const creditResult = {
     upsert: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -316,6 +317,121 @@ describe('CreditsService', () => {
     jest.clearAllMocks();
   });
 
+  describe('findPreviousPeriod (identificação de períodos)', () => {
+    it('identifica o primeiro período do projeto sem período anterior', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findMany.mockResolvedValue([p1]);
+
+      const context = await service.findPreviousPeriod('proj1', 'p1');
+
+      expect(monitoringPeriod.findMany).toHaveBeenCalledWith({
+        where: { projectId: 'proj1' },
+        orderBy: { startDate: 'asc' },
+        include: { creditResult: true },
+      });
+      expect(context).toEqual({
+        isFirstPeriod: true,
+        previousPeriod: null,
+      });
+    });
+
+    it('identifica o período imediatamente anterior verificado ou calculado em período subsequente', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: true,
+        creditResult: {
+          id: 'cr1',
+          periodId: 'p1',
+          qhaGross: 85,
+          b: -0.001,
+          leakage: 0.1,
+          nbo: 10,
+          nc: 1000,
+          buffer: 200,
+          nnc: 800,
+        },
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2]);
+
+      const context = await service.findPreviousPeriod('proj1', 'p2');
+
+      expect(monitoringPeriod.findMany).toHaveBeenCalledWith({
+        where: { projectId: 'proj1' },
+        orderBy: { startDate: 'asc' },
+        include: { creditResult: true },
+      });
+      expect(context).toEqual({
+        isFirstPeriod: false,
+        previousPeriod: p1,
+      });
+    });
+
+    it('retorna o período imediatamente anterior sem pular período intermediário não calculado', async () => {
+      const p1 = {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2024-01-01'),
+        endDate: new Date('2024-12-31'),
+        yearT: 2024,
+        verified: true,
+        creditResult: { id: 'cr1', periodId: 'p1', qhaGross: 80, b: -0.001 },
+      };
+      const p2 = {
+        id: 'p2',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 2025,
+        verified: false,
+        creditResult: null,
+      };
+      const p3 = {
+        id: 'p3',
+        projectId: 'proj1',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-12-31'),
+        yearT: 2026,
+        verified: false,
+        creditResult: null,
+      };
+      monitoringPeriod.findMany.mockResolvedValue([p1, p2, p3]);
+
+      const context = await service.findPreviousPeriod('proj1', 'p3');
+
+      expect(context.isFirstPeriod).toBe(false);
+      expect(context.previousPeriod).toBe(p2);
+    });
+
+    it('lança NotFoundException se o período não pertencer à lista do projeto', async () => {
+      monitoringPeriod.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.findPreviousPeriod('proj1', 'p-inexistente'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   it('lança NotFoundException quando o período não existe', async () => {
     monitoringPeriod.findUnique.mockResolvedValue(null);
 
@@ -327,6 +443,7 @@ describe('CreditsService', () => {
   it('lança BadRequestException quando o período não possui observações', async () => {
     monitoringPeriod.findUnique.mockResolvedValue({
       id: 'p1',
+      projectId: 'proj1',
       yearT: 5,
       project: {
         locations: [{ id: 'loc1', extent: 100 }],
@@ -354,6 +471,78 @@ describe('CreditsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('preserva o uso dos baselines dos indicadores no primeiro período e consulta sequência do projeto', async () => {
+    const obs = {
+      date: new Date('2025-06-01'),
+      value: 0.75,
+    };
+    monitoringPeriod.findUnique.mockResolvedValue({
+      id: 'p1',
+      projectId: 'proj1',
+      yearT: 5,
+      project: {
+        locations: [{ id: 'loc1', extent: 100 }],
+        activities: [
+          {
+            indicators: [
+              {
+                id: 'ind1',
+                valueBaseline: 0.5,
+                valueReference: 1,
+                threshold: null,
+                direction: Direction.increases_with_condition,
+                component: IndicatorComponent.structure,
+                locationId: 'loc1',
+                observations: [obs],
+              },
+              {
+                id: 'ind2',
+                valueBaseline: 0.5,
+                valueReference: 1,
+                threshold: null,
+                direction: Direction.increases_with_condition,
+                component: IndicatorComponent.composition,
+                locationId: 'loc1',
+                observations: [obs],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    monitoringPeriod.findMany.mockResolvedValue([
+      {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 5,
+        verified: false,
+        creditResult: null,
+      },
+    ]);
+    creditResult.upsert.mockResolvedValue({ id: 'cr1', periodId: 'p1' });
+
+    await service.calculate('p1', 0.001, 0.1);
+
+    expect(monitoringPeriod.findMany).toHaveBeenCalledWith({
+      where: { projectId: 'proj1' },
+      orderBy: { startDate: 'asc' },
+      include: { creditResult: true },
+    });
+    // ca0 = 100 * 0.5 = 50; caT = 100 * 0.75 = 75
+    // nbo = floor((75 - 50 * (1 + 5 * 0.001)) * 0.9, 3) = 22.275
+    expect(creditResult.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { periodId: 'p1' },
+        create: expect.objectContaining({
+          qhaGross: 75,
+          nbo: 22.275,
+        }),
+      }),
+    );
+  });
+
   it('recalcular o mesmo período atualiza (upsert), não duplica', async () => {
     const obs = {
       date: new Date('2025-06-01'),
@@ -361,6 +550,7 @@ describe('CreditsService', () => {
     };
     monitoringPeriod.findUnique.mockResolvedValue({
       id: 'p1',
+      projectId: 'proj1',
       yearT: 5,
       project: {
         locations: [{ id: 'loc1', extent: 100 }],
@@ -392,6 +582,17 @@ describe('CreditsService', () => {
         ],
       },
     });
+    monitoringPeriod.findMany.mockResolvedValue([
+      {
+        id: 'p1',
+        projectId: 'proj1',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2025-12-31'),
+        yearT: 5,
+        verified: false,
+        creditResult: null,
+      },
+    ]);
     creditResult.upsert.mockResolvedValue({ id: 'cr1', periodId: 'p1' });
 
     await service.calculate('p1', 0.001, 0.1);

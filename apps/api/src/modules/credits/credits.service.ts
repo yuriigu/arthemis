@@ -127,15 +127,100 @@ export class CreditsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * Identifica se o período é o primeiro do projeto ou um período subsequente,
+   * retornando o período imediatamente anterior do mesmo projeto na ordem
+   * cronológica (`startDate: 'asc'`).
+   *
+   * Segue a continuidade cronológica exigida pela seção 8.1.1 do
+   * Nature Framework v1.0, sem pular períodos intermediários.
+   */
+  async findPreviousPeriod(projectId: string, periodId: string) {
+    const periods = await this.prisma.monitoringPeriod.findMany({
+      where: { projectId },
+      orderBy: { startDate: 'asc' },
+      include: { creditResult: true },
+    });
+
+    const currentIndex = periods.findIndex((p) => p.id === periodId);
+    if (currentIndex === -1) {
+      throw new NotFoundException('Período não encontrado');
+    }
+
+    const isFirstPeriod = currentIndex === 0;
+    const previousPeriod = isFirstPeriod ? null : periods[currentIndex - 1];
+
+    return {
+      isFirstPeriod,
+      previousPeriod,
+    };
+  }
+
+  private computeBaselineCa0(
+    activities: Array<{
+      indicators: Array<{
+        id: string;
+        valueBaseline: number | null;
+        valueReference: number | null;
+        threshold: number | null;
+        direction: Direction | null;
+        component: IndicatorComponent | null;
+        locationId: string | null;
+      }>;
+    }>,
+    ecosystemExtent: Map<string, number>,
+  ): number {
+    // Ca_0 de baseline: mesmos indicadores, usando valueBaseline
+    // Simplificação: mesma extensão E para Ca_0 e Ca_t
+    const baselineByLocation = new Map<string, IndicatorData[]>();
+    const seenIndicators = new Set<string>();
+
+    for (const activity of activities) {
+      for (const indicator of activity.indicators) {
+        if (seenIndicators.has(indicator.id)) continue;
+        seenIndicators.add(indicator.id);
+
+        if (
+          indicator.valueBaseline === null ||
+          indicator.valueReference === null ||
+          indicator.direction === null ||
+          indicator.component === null
+        ) {
+          continue;
+        }
+
+        const locId = indicator.locationId ?? '__none__';
+        const inds = baselineByLocation.get(locId) ?? [];
+        inds.push({
+          value: indicator.valueBaseline,
+          valueReference: indicator.valueReference,
+          threshold: indicator.threshold,
+          direction: indicator.direction,
+          component: indicator.component,
+        });
+        baselineByLocation.set(locId, inds);
+      }
+    }
+
+    let ca0 = 0;
+    for (const [locId, indicators] of baselineByLocation) {
+      const extent = ecosystemExtent.get(locId) ?? 0;
+      ca0 += computeCa(indicators, extent);
+    }
+
+    return round(ca0, 3);
+  }
+
+  /**
    * Calcula e salva os créditos de um período de monitoramento.
    *
-   * Primeiro período: Ca_0 vem de valueBaseline e t = yearT.
-   * Períodos seguintes: Ca_0 é o último painel antes do período, t conta desde
-   * a última verificação, e B vem do período anterior. Esta limitação está
-   * fora do escopo desta issue — apenas o primeiro período é suportado.
+   * Primeiro período: Ca_0 vem de valueBaseline dos indicadores (seção 7.4).
+   * Períodos subsequentes: identifica o período imediatamente anterior do mesmo
+   * projeto ordenado cronologicamente por `startDate` (seção 8.1.1).
    *
-   * Simplificação: mesma extensão E para Ca_0 e Ca_t (o Framework usa E_0 e E_t,
-   * mas o schema guarda uma única extensão por local).
+   * Simplificações da implementação atual do Arthemis:
+   * - Mesma extensão E para Ca_0 e Ca_t (o schema guarda uma única extensão por local).
+   * - Nos períodos subsequentes (Etapa 3), será utilizado `previousPeriod.creditResult.qhaGross`
+   *   como baseline efetiva em vez do último painel isolado (seção 7.6.13, item 1).
    */
   async calculate(periodId: string, b: number, leakage: number) {
     const period = await this.prisma.monitoringPeriod.findUnique({
@@ -255,44 +340,20 @@ export class CreditsService {
     const caT =
       round(panelCas.reduce((a, c) => a + c, 0) / panelCas.length, 3);
 
-    // Ca_0 de baseline: mesmos indicadores, usando valueBaseline
-    // Simplificação: mesma extensão E para Ca_0 e Ca_t
-    const baselineByLocation = new Map<string, IndicatorData[]>();
-    const seenIndicators = new Set<string>();
+    const { isFirstPeriod, previousPeriod } = await this.findPreviousPeriod(
+      period.projectId,
+      period.id,
+    );
 
-    for (const activity of project.activities) {
-      for (const indicator of activity.indicators) {
-        if (seenIndicators.has(indicator.id)) continue;
-        seenIndicators.add(indicator.id);
-
-        if (
-          indicator.valueBaseline === null ||
-          indicator.valueReference === null ||
-          indicator.direction === null ||
-          indicator.component === null
-        ) {
-          continue;
-        }
-
-        const locId = indicator.locationId ?? '__none__';
-        const inds = baselineByLocation.get(locId) ?? [];
-        inds.push({
-          value: indicator.valueBaseline,
-          valueReference: indicator.valueReference,
-          threshold: indicator.threshold,
-          direction: indicator.direction,
-          component: indicator.component,
-        });
-        baselineByLocation.set(locId, inds);
-      }
+    // Etapa 2: diferencia primeiro período de períodos subsequentes preservando
+    // o uso dos baselines dos indicadores e as fórmulas atuais até a Etapa 3.
+    let ca0: number;
+    if (isFirstPeriod) {
+      ca0 = this.computeBaselineCa0(project.activities, ecosystemExtent);
+    } else {
+      void previousPeriod;
+      ca0 = this.computeBaselineCa0(project.activities, ecosystemExtent);
     }
-
-    let ca0 = 0;
-    for (const [locId, indicators] of baselineByLocation) {
-      const extent = ecosystemExtent.get(locId) ?? 0;
-      ca0 += computeCa(indicators, extent);
-    }
-    ca0 = round(ca0, 3);
 
     const credits = computeCredits({
       ca0,
