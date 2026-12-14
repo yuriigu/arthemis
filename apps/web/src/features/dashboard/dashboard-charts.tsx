@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { LineChart, PieChart, type LineChartDataPoint } from "@/components/ui/chart";
+import {
+  LineChart,
+  MetricCard,
+  PieChart,
+  type LineChartDataPoint,
+} from "@/components/ui/chart";
 import { isProjectActiveAt, parseEndOfDayUtc } from "@/components/ui/chart/chart-utils";
 import { Select } from "@/components/ui/select";
 import type { MonitoringPeriod, ProjectCreditData } from "@/lib/types";
@@ -15,6 +20,12 @@ interface Project {
 
 const periods = ["1M", "1Y", "All"] as const;
 type Period = (typeof periods)[number];
+
+const PERIOD_LABELS: Record<Period, string> = {
+  "1M": "Último mês",
+  "1Y": "Último ano",
+  All: "Todo o histórico",
+};
 
 const ALL_PROJECTS = "all";
 
@@ -71,10 +82,28 @@ function isMonitoringPeriodInRange(
   return start <= asOf && end >= windowStart;
 }
 
-function buildCreditChartData(
+function getUniqueCalculatedPeriods(
   monitoringPeriods: MonitoringPeriod[],
-): LineChartDataPoint[] {
+): MonitoringPeriod[] {
   const seenPeriodIds = new Set<string>();
+  const uniquePeriods: MonitoringPeriod[] = [];
+
+  for (const item of monitoringPeriods) {
+    if (seenPeriodIds.has(item.id) || !item.creditResult) continue;
+    seenPeriodIds.add(item.id);
+    uniquePeriods.push(item);
+  }
+
+  return uniquePeriods.sort((a, b) => {
+    const startDiff = Date.parse(a.startDate) - Date.parse(b.startDate);
+    if (startDiff !== 0) return startDiff;
+    return Date.parse(a.endDate) - Date.parse(b.endDate);
+  });
+}
+
+function buildCreditChartData(
+  calculatedPeriods: MonitoringPeriod[],
+): LineChartDataPoint[] {
   const pointsByDate = new Map<
     string,
     {
@@ -86,15 +115,8 @@ function buildCreditChartData(
     }
   >();
 
-  const orderedPeriods = [...monitoringPeriods].sort((a, b) => {
-    const startDiff = Date.parse(a.startDate) - Date.parse(b.startDate);
-    if (startDiff !== 0) return startDiff;
-    return Date.parse(a.endDate) - Date.parse(b.endDate);
-  });
-
-  for (const item of orderedPeriods) {
-    if (seenPeriodIds.has(item.id) || !item.creditResult) continue;
-    seenPeriodIds.add(item.id);
+  for (const item of calculatedPeriods) {
+    if (!item.creditResult) continue;
 
     const parsedDate = Date.parse(item.endDate || item.startDate);
     if (!Number.isFinite(parsedDate)) continue;
@@ -154,10 +176,24 @@ export function DashboardCharts({
     [asOf, period, selectedProjectsCreditData],
   );
 
-  const creditChartData = useMemo(
-    () => buildCreditChartData(filteredMonitoringPeriods),
+  const displayedCalculatedPeriods = useMemo(
+    () => getUniqueCalculatedPeriods(filteredMonitoringPeriods),
     [filteredMonitoringPeriods],
   );
+
+  const creditChartData = useMemo(
+    () => buildCreditChartData(displayedCalculatedPeriods),
+    [displayedCalculatedPeriods],
+  );
+
+  const accumulatedNetCredits = useMemo(() => {
+    if (displayedCalculatedPeriods.length === 0) return null;
+
+    return displayedCalculatedPeriods.reduce(
+      (total, item) => total + (item.creditResult?.nnc ?? 0),
+      0,
+    );
+  }, [displayedCalculatedPeriods]);
 
   const projectChartData = useMemo(() => {
     if (projects.length === 0) return [];
@@ -228,8 +264,27 @@ export function DashboardCharts({
         projects.find((project) => project.id === selectedProjectId)?.name ??
         null;
 
+  const calculatedCount = displayedCalculatedPeriods.length;
+  const netCreditsDescription =
+    accumulatedNetCredits === null
+      ? "Sem resultados de créditos calculados para os filtros selecionados."
+      : `Soma de NNC em ${calculatedCount} ${calculatedCount === 1 ? "período exibido" : "períodos exibidos"} · ${selectedProjectName ?? "Todos os projetos"} (${PERIOD_LABELS[period]}).`;
+
   return (
     <div className="space-y-5">
+      <MetricCard
+        title="Total acumulado de créditos líquidos (NNC)"
+        value={
+          <span className="tabular-nums">
+            {accumulatedNetCredits === null
+              ? "—"
+              : accumulatedNetCredits.toLocaleString("pt-BR")}
+          </span>
+        }
+        description={netCreditsDescription}
+        className="border-primary/40 bg-primary/5"
+      />
+
       <LineChart
         title="Créditos de biodiversidade por período"
         description={
