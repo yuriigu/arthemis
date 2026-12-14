@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { LineChart, PieChart } from "@/components/ui/chart";
+import { LineChart, PieChart, type LineChartDataPoint } from "@/components/ui/chart";
 import { isProjectActiveAt, parseEndOfDayUtc } from "@/components/ui/chart/chart-utils";
-import type { ProjectCreditData } from "@/lib/types";
+import { Select } from "@/components/ui/select";
+import type { MonitoringPeriod, ProjectCreditData } from "@/lib/types";
 
 interface Project {
   id: string;
@@ -15,16 +16,150 @@ interface Project {
 const periods = ["1M", "1Y", "All"] as const;
 type Period = (typeof periods)[number];
 
+const ALL_PROJECTS = "all";
+
+const creditSeries = [
+  { key: "qhaGross", label: "Qha", color: "var(--chart-1)" },
+  { key: "nc", label: "Créditos (NC)", color: "var(--color-sage-green-600)" },
+  { key: "buffer", label: "Buffer", color: "var(--chart-2)" },
+  {
+    key: "nnc",
+    label: "Créditos líquidos (NNC)",
+    color: "var(--color-sage-green-450)",
+  },
+];
+
+function getPeriodWindowStart(period: Period, asOf: number): number | null {
+  if (period === "All") return null;
+
+  const now = new Date(asOf);
+  if (period === "1M") {
+    return Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth() - 1,
+      now.getUTCDate(),
+      0,
+      0,
+      0,
+      0,
+    );
+  }
+
+  return Date.UTC(
+    now.getUTCFullYear() - 1,
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    0,
+    0,
+    0,
+    0,
+  );
+}
+
+function isMonitoringPeriodInRange(
+  monitoringPeriod: MonitoringPeriod,
+  period: Period,
+  asOf: number,
+): boolean {
+  const windowStart = getPeriodWindowStart(period, asOf);
+  if (windowStart === null) return true;
+
+  const start = Date.parse(monitoringPeriod.startDate);
+  const end = parseEndOfDayUtc(monitoringPeriod.endDate);
+  if (!Number.isFinite(start)) return false;
+
+  return start <= asOf && end >= windowStart;
+}
+
+function buildCreditChartData(
+  monitoringPeriods: MonitoringPeriod[],
+): LineChartDataPoint[] {
+  const seenPeriodIds = new Set<string>();
+  const pointsByDate = new Map<
+    string,
+    {
+      date: Date;
+      qhaGross: number;
+      nc: number;
+      buffer: number;
+      nnc: number;
+    }
+  >();
+
+  const orderedPeriods = [...monitoringPeriods].sort((a, b) => {
+    const startDiff = Date.parse(a.startDate) - Date.parse(b.startDate);
+    if (startDiff !== 0) return startDiff;
+    return Date.parse(a.endDate) - Date.parse(b.endDate);
+  });
+
+  for (const item of orderedPeriods) {
+    if (seenPeriodIds.has(item.id) || !item.creditResult) continue;
+    seenPeriodIds.add(item.id);
+
+    const parsedDate = Date.parse(item.endDate || item.startDate);
+    if (!Number.isFinite(parsedDate)) continue;
+
+    const date = new Date(parsedDate);
+    const dateKey = date.toISOString().slice(0, 10);
+    const existing = pointsByDate.get(dateKey);
+
+    if (existing) {
+      existing.qhaGross += item.creditResult.qhaGross;
+      existing.nc += item.creditResult.nc;
+      existing.buffer += item.creditResult.buffer;
+      existing.nnc += item.creditResult.nnc;
+    } else {
+      pointsByDate.set(dateKey, {
+        date,
+        qhaGross: item.creditResult.qhaGross,
+        nc: item.creditResult.nc,
+        buffer: item.creditResult.buffer,
+        nnc: item.creditResult.nnc,
+      });
+    }
+  }
+
+  return Array.from(pointsByDate.values()).sort(
+    (a, b) => a.date.getTime() - b.date.getTime(),
+  );
+}
+
 export interface DashboardChartsProps {
   projects: Project[];
   creditData?: ProjectCreditData[];
   asOf: number;
 }
 
-export function DashboardCharts({ projects, asOf }: DashboardChartsProps) {
-  const [period, setPeriod] = useState<Period>("1Y");
+export function DashboardCharts({
+  projects,
+  creditData = [],
+  asOf,
+}: DashboardChartsProps) {
+  const [period, setPeriod] = useState<Period>("All");
+  const [selectedProjectId, setSelectedProjectId] =
+    useState<string>(ALL_PROJECTS);
 
-  const chartData = useMemo(() => {
+  const selectedProjectsCreditData = useMemo(() => {
+    if (selectedProjectId === ALL_PROJECTS) return creditData;
+    return creditData.filter((item) => item.projectId === selectedProjectId);
+  }, [creditData, selectedProjectId]);
+
+  const filteredMonitoringPeriods = useMemo(
+    () =>
+      selectedProjectsCreditData
+        .flatMap((project) => project.periods)
+        .filter((monitoringPeriod) =>
+          isMonitoringPeriodInRange(monitoringPeriod, period, asOf),
+        ),
+    [asOf, period, selectedProjectsCreditData],
+  );
+
+  const creditChartData = useMemo(
+    () => buildCreditChartData(filteredMonitoringPeriods),
+    [filteredMonitoringPeriods],
+  );
+
+  const projectChartData = useMemo(() => {
     if (projects.length === 0) return [];
 
     const now = new Date(asOf);
@@ -85,35 +220,78 @@ export function DashboardCharts({ projects, asOf }: DashboardChartsProps) {
   const active = projects.filter((project) => isProjectActiveAt(project, asOf)).length;
   const completed = Math.max(0, projects.length - active);
 
+  const selectedProjectName =
+    selectedProjectId === ALL_PROJECTS
+      ? null
+      : creditData.find((item) => item.projectId === selectedProjectId)
+          ?.projectName ??
+        projects.find((project) => project.id === selectedProjectId)?.name ??
+        null;
+
   return (
-    <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
+    <div className="space-y-5">
       <LineChart
-        title="Projetos ao longo do tempo"
-        description="Projetos iniciados e vigentes em cada mês."
-        data={chartData}
-        series={[
-          { key: "novos", label: "Iniciados", color: "var(--chart-1)" },
-          { key: "ativos", label: "Vigentes", color: "var(--chart-2)" },
-        ]}
+        title="Créditos de biodiversidade por período"
+        description={
+          selectedProjectName
+            ? `Indicadores calculados (Qha, NC, Buffer e NNC) para ${selectedProjectName}.`
+            : "Evolução cronológica de Qha, Créditos (NC), Buffer e Créditos líquidos (NNC) por período."
+        }
+        data={creditChartData}
+        series={creditSeries}
         selectedPeriod={period}
         periodOptions={periods}
         onPeriodChange={(value) => {
           if (periods.includes(value as Period)) setPeriod(value as Period);
         }}
-      />
-      <PieChart
-        title="Situação dos projetos"
-        description="Proporção atual entre projetos em vigência e encerrados."
-        slices={[
-          { label: "Vigentes", value: active, color: "var(--chart-1)" },
-          { label: "Encerrados", value: completed, color: "var(--chart-2)" },
-        ]}
-        emptySliceNote={
-          projects.length > 0 && completed === 0
-            ? "Nenhum projeto encerrado até o momento — todos os projetos cadastrados estão vigentes."
-            : undefined
+        headerActions={
+          creditData.length > 0 ? (
+            <Select
+              aria-label="Filtrar projeto"
+              value={selectedProjectId}
+              onChange={(event) => setSelectedProjectId(event.target.value)}
+              className="h-8 w-56 text-xs"
+            >
+              <option value={ALL_PROJECTS}>Todos os projetos</option>
+              {creditData.map((item) => (
+                <option key={item.projectId} value={item.projectId}>
+                  {item.projectName}
+                </option>
+              ))}
+            </Select>
+          ) : null
         }
       />
+
+      <div className="grid gap-5 xl:grid-cols-[2fr_1fr]">
+        <LineChart
+          title="Projetos ao longo do tempo"
+          description="Projetos iniciados e vigentes em cada mês."
+          data={projectChartData}
+          series={[
+            { key: "novos", label: "Iniciados", color: "var(--chart-1)" },
+            { key: "ativos", label: "Vigentes", color: "var(--chart-2)" },
+          ]}
+          selectedPeriod={period}
+          periodOptions={periods}
+          onPeriodChange={(value) => {
+            if (periods.includes(value as Period)) setPeriod(value as Period);
+          }}
+        />
+        <PieChart
+          title="Situação dos projetos"
+          description="Proporção atual entre projetos em vigência e encerrados."
+          slices={[
+            { label: "Vigentes", value: active, color: "var(--chart-1)" },
+            { label: "Encerrados", value: completed, color: "var(--chart-2)" },
+          ]}
+          emptySliceNote={
+            projects.length > 0 && completed === 0
+              ? "Nenhum projeto encerrado até o momento — todos os projetos cadastrados estão vigentes."
+              : undefined
+          }
+        />
+      </div>
     </div>
   );
 }

@@ -55,6 +55,7 @@ export interface LineChartProps {
   selectedPeriod?: string;
   periodOptions?: readonly string[];
   onPeriodChange?: (period: string) => void;
+  headerActions?: ReactNode;
   className?: string;
   dotted?: boolean;
   dateFormat?: "month" | "day";
@@ -212,6 +213,7 @@ export function LineChart({
   selectedPeriod,
   periodOptions,
   onPeriodChange,
+  headerActions,
   className,
   dotted = false,
   dateFormat = "month",
@@ -225,7 +227,11 @@ export function LineChart({
     [data],
   );
   const { min, max, step } = getChartBounds(data, series);
-  const ticks = getIntegerTicks(max, step);
+  const ticks = getIntegerTicks(max, step, min);
+  const yAxisWidth = Math.max(
+    36,
+    Math.max(...ticks.map((tick) => formatChartValue(tick).length)) * 7 + 12,
+  );
   const years = new Set(data.map((row) => row.date.getUTCFullYear()));
   const includeYearInAxis =
     years.size > 1 || data.length > 12 || data.length === 1;
@@ -242,7 +248,8 @@ export function LineChart({
               <CardDescription className="mt-1">{description}</CardDescription>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {headerActions}
             {!data.length && (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 {series.map((item) => (
@@ -329,7 +336,7 @@ export function LineChart({
                   tickLine={false}
                   axisLine={false}
                   tickMargin={8}
-                  width={36}
+                  width={yAxisWidth}
                 />
                 <RechartsTooltip
                   content={<LineChartTooltip dateFormat={dateFormat} />}
