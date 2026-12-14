@@ -56,6 +56,8 @@ export interface LineChartProps {
   periodOptions?: readonly string[];
   onPeriodChange?: (period: string) => void;
   headerActions?: ReactNode;
+  emptyMessage?: string;
+  emptyAction?: ReactNode;
   className?: string;
   dotted?: boolean;
   dateFormat?: "month" | "day";
@@ -214,6 +216,8 @@ export function LineChart({
   periodOptions,
   onPeriodChange,
   headerActions,
+  emptyMessage = "Nenhum dado disponível para exibir o histórico.",
+  emptyAction,
   className,
   dotted = false,
   dateFormat = "month",
@@ -393,10 +397,11 @@ export function LineChart({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="grid h-64 place-items-center rounded-lg border border-dashed border-border/60 p-6 text-center">
-            <p className="mb-0! text-sm text-muted-foreground">
-              Nenhum dado disponível para exibir o histórico.
+          <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border/60 p-6 text-center">
+            <p className="mb-0! max-w-lg text-sm text-muted-foreground">
+              {emptyMessage}
             </p>
+            {emptyAction}
           </div>
         )}
       </CardContent>
