@@ -52,6 +52,9 @@
   --sidebar-ring: var(--color-sage-green-500);
   --chart-1: var(--color-sage-green-500);
   --chart-2: var(--color-sage-green-300);
+  --chart-3: var(--color-sage-green-700);
+  --chart-4: oklch(62% 0.14 75);
+  --chart-5: oklch(50% 0.13 215);
   --color-chrome: var(--color-sage-green-700);
   --color-safari: var(--color-sage-green-300);
   --auth-background-start: var(--color-sage-green-50);
@@ -92,6 +95,9 @@
   --sidebar-ring: var(--color-sage-green-400);
   --chart-1: var(--color-sage-green-400);
   --chart-2: var(--color-sage-green-600);
+  --chart-3: var(--color-sage-green-200);
+  --chart-4: oklch(78% 0.14 78);
+  --chart-5: oklch(73% 0.12 212);
   --auth-background-start: var(--color-sage-green-950);
   --auth-background-end: var(--color-sage-green-900);
   --auth-illustration-start: var(--color-sage-green-700);
@@ -147,6 +153,9 @@
   --color-background: var(--background);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);

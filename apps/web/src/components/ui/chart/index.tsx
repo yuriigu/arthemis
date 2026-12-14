@@ -5,7 +5,6 @@ import type { HTMLAttributes, ReactNode } from "react";
 import {
   CartesianGrid,
   Cell,
-  Legend,
   Line,
   LineChart as RechartsLineChart,
   Pie,
@@ -190,7 +189,7 @@ function LineChartTooltip({
           >
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <span
-                className="size-2 rounded-full"
+                className="size-2 shrink-0 rounded-full ring-1 ring-border/40"
                 style={{ backgroundColor: item.color }}
               />
               {item.label}:
@@ -252,17 +251,17 @@ export function LineChart({
               <CardDescription className="mt-1">{description}</CardDescription>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
             {headerActions}
             {!data.length && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-foreground">
                 {series.map((item) => (
                   <span
                     key={item.key}
                     className="flex items-center gap-2 text-sm font-medium"
                   >
                     <span
-                      className="size-3 rounded-full shadow-xs"
+                      className="size-3 shrink-0 rounded-full ring-1 ring-border/40"
                       style={{ backgroundColor: item.color }}
                     />
                     {item.label}
@@ -304,97 +303,91 @@ export function LineChart({
 
       <CardContent className="flex-1 pt-4">
         {data.length ? (
-          <div className="h-72 min-w-0 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <RechartsLineChart
-                data={chartData}
-                margin={{ top: 4, right: 12, bottom: 4, left: 0 }}
-                accessibilityLayer
-                aria-label={title}
-              >
-                <CartesianGrid
-                  vertical={false}
-                  stroke="var(--border)"
-                  strokeDasharray="4 4"
-                />
-                <XAxis
-                  dataKey="date"
-                  interval={axisInterval}
-                  tickFormatter={(value: string | number) =>
-                    formatAxisDate(value, dateFormat, includeYearInAxis)
-                  }
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  minTickGap={8}
-                />
-                <YAxis
-                  domain={[min, max]}
-                  ticks={ticks}
-                  allowDecimals={false}
-                  tickFormatter={(value: string | number) =>
-                    formatChartValue(Number(value))
-                  }
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  width={yAxisWidth}
-                />
-                <RechartsTooltip
-                  content={<LineChartTooltip dateFormat={dateFormat} />}
-                  cursor={{ stroke: "var(--foreground)", strokeOpacity: 0.2 }}
-                  isAnimationActive={false}
-                />
-                <Legend
-                  verticalAlign="top"
-                  align="right"
-                  height={34}
-                  content={() => (
-                    <div className="flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm font-medium">
-                      {series.map((item) => (
-                        <span
-                          key={item.key}
-                          className="flex items-center gap-2"
-                        >
-                          <span
-                            className="size-3 rounded-full shadow-xs"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          {item.label}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                />
-                {series.map((item) => (
-                  <Line
-                    key={item.key}
-                    type="monotone"
-                    dataKey={item.key}
-                    name={item.label}
-                    stroke={item.color}
-                    strokeWidth={2.5}
-                    strokeDasharray={
-                      dotted || data.length === 1 ? "4 3" : undefined
+          <div className="space-y-3">
+            <div className="flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm font-medium text-foreground">
+              {series.map((item) => (
+                <span key={item.key} className="flex items-center gap-2">
+                  <span
+                    className="size-3 shrink-0 rounded-full ring-1 ring-border/40"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  {item.label}
+                </span>
+              ))}
+            </div>
+            <div className="h-72 min-w-0 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RechartsLineChart
+                  data={chartData}
+                  margin={{ top: 4, right: 12, bottom: 4, left: 0 }}
+                  accessibilityLayer
+                  aria-label={title}
+                >
+                  <CartesianGrid
+                    vertical={false}
+                    stroke="var(--border)"
+                    strokeDasharray="4 4"
+                  />
+                  <XAxis
+                    dataKey="date"
+                    interval={axisInterval}
+                    tickFormatter={(value: string | number) =>
+                      formatAxisDate(value, dateFormat, includeYearInAxis)
                     }
-                    dot={{
-                      r: 3,
-                      stroke: "var(--card)",
-                      strokeWidth: 2,
-                    }}
-                    activeDot={{
-                      r: 5,
-                      stroke: "var(--card)",
-                      strokeWidth: 2,
-                    }}
-                    connectNulls={false}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    minTickGap={8}
+                  />
+                  <YAxis
+                    domain={[min, max]}
+                    ticks={ticks}
+                    allowDecimals={false}
+                    tickFormatter={(value: string | number) =>
+                      formatChartValue(Number(value))
+                    }
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    width={yAxisWidth}
+                  />
+                  <RechartsTooltip
+                    content={<LineChartTooltip dateFormat={dateFormat} />}
+                    cursor={{ stroke: "var(--foreground)", strokeOpacity: 0.25 }}
                     isAnimationActive={false}
                   />
-                ))}
-              </RechartsLineChart>
-            </ResponsiveContainer>
+                  {series.map((item) => (
+                    <Line
+                      key={item.key}
+                      type="monotone"
+                      dataKey={item.key}
+                      name={item.label}
+                      stroke={item.color}
+                      strokeWidth={2.5}
+                      strokeDasharray={
+                        dotted || data.length === 1 ? "4 3" : undefined
+                      }
+                      dot={{
+                        r: 3.5,
+                        fill: item.color,
+                        stroke: "var(--card)",
+                        strokeWidth: 2,
+                      }}
+                      activeDot={{
+                        r: 5.5,
+                        fill: item.color,
+                        stroke: "var(--card)",
+                        strokeWidth: 2,
+                      }}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                  ))}
+                </RechartsLineChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         ) : (
           <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border/60 p-6 text-center">

@@ -33,13 +33,13 @@ const PERIOD_LABELS: Record<Period, string> = {
 const ALL_PROJECTS = "all";
 
 const creditSeries = [
-  { key: "qhaGross", label: "Qha", color: "var(--chart-1)" },
-  { key: "nc", label: "Créditos (NC)", color: "var(--color-sage-green-600)" },
-  { key: "buffer", label: "Buffer", color: "var(--chart-2)" },
+  { key: "qhaGross", label: "Qha", color: "var(--chart-3)" },
+  { key: "nc", label: "Créditos (NC)", color: "var(--chart-1)" },
+  { key: "buffer", label: "Buffer", color: "var(--chart-4)" },
   {
     key: "nnc",
     label: "Créditos líquidos (NNC)",
-    color: "var(--color-sage-green-450)",
+    color: "var(--chart-5)",
   },
 ];
 
@@ -428,7 +428,7 @@ export function DashboardCharts({
       {(hasTotalApiFailure || hasPartialApiFailure) && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-foreground"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-foreground"
         >
           <div className="space-y-0.5">
             <p className="mb-0! font-semibold text-foreground">
@@ -436,7 +436,7 @@ export function DashboardCharts({
                 ? "Falha na comunicação com a API"
                 : "Resultados parcialmente disponíveis (falha parcial na API)"}
             </p>
-            <p className="mb-0! text-xs text-muted-foreground">
+            <p className="mb-0! text-xs text-foreground/80">
               {hasTotalApiFailure
                 ? `${apiError ?? erroredProjects[0]?.error ?? "Não foi possível consultar os resultados de créditos."} Verifique se a API está ativa e clique em "Tentar novamente".`
                 : `Não foi possível carregar os créditos de ${erroredProjects.length} ${erroredProjects.length === 1 ? "projeto" : "projetos"} (${erroredProjects.map((item) => item.projectName).join(", ")}). Os valores exibidos consideram apenas os projetos carregados.`}
@@ -463,13 +463,13 @@ export function DashboardCharts({
           </span>
         }
         description={netCreditsDescription}
-        className="border-primary/40 bg-primary/5"
+        className="border-primary/40 bg-primary/5 dark:bg-primary/10"
       />
 
       {partialAvailabilityParts.length > 0 && (
         <div
           role="status"
-          className="rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground"
+          className="rounded-lg border border-border bg-secondary/60 px-4 py-2.5 text-xs text-secondary-foreground"
         >
           <strong className="font-semibold text-foreground">
             Resultados parcialmente disponíveis:{" "}
@@ -501,7 +501,7 @@ export function DashboardCharts({
               aria-label="Filtrar projeto"
               value={selectedProjectId}
               onChange={(event) => setSelectedProjectId(event.target.value)}
-              className="h-8 w-56 text-xs"
+              className="h-8 w-full text-xs sm:w-56"
             >
               <option value={ALL_PROJECTS}>Todos os projetos</option>
               {creditData.map((item) => (
