@@ -6,6 +6,7 @@ import {
   listIndicators,
   listOrganizations,
   listProjects,
+  listProjectsCreditData,
   requireAuthToken,
 } from "@/lib/api/server";
 import { isProjectActiveAt } from "@/components/ui/chart/chart-utils";
@@ -19,6 +20,7 @@ async function DashboardContent() {
     listOrganizations(token),
     listIndicators(token),
   ]);
+  const projectCredits = await listProjectsCreditData(projects, token);
   const now = getCurrentTimestamp();
   const activeProjects = projects.filter((project) => isProjectActiveAt(project, now));
 
@@ -30,7 +32,11 @@ async function DashboardContent() {
         <MetricCard title="Organizações" value={organizations.length} />
         <MetricCard title="Indicadores" value={indicators.length} />
       </div>
-      <DashboardCharts projects={projects} asOf={now} />
+      <DashboardCharts
+        projects={projects}
+        creditData={projectCredits}
+        asOf={now}
+      />
     </section>
   );
 }

@@ -1,8 +1,8 @@
 import "server-only";
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-import type { MonitoringPeriod } from "@/lib/types";
+import { redirect, unstable_rethrow } from "next/navigation";
+import type { MonitoringPeriod, ProjectCreditData } from "@/lib/types";
 
 const apiBaseUrl = (
   process.env.ARTHEMIS_API_URL ??
@@ -678,6 +678,46 @@ export function listMonitoringPeriods(projectId: string, token: string) {
     `monitoring-period?projectId=${encodeURIComponent(projectId)}`,
     token,
   );
+}
+
+export async function listProjectsCreditData(
+  projects: Pick<ProjectSummary, "id" | "name">[],
+  token: string,
+): Promise<ProjectCreditData[]> {
+  const results = await Promise.allSettled(
+    projects.map(async (project) => {
+      const periods = await listMonitoringPeriods(project.id, token);
+      return {
+        projectId: project.id,
+        projectName: project.name,
+        periods: [...periods].sort(
+          (a, b) => Date.parse(a.startDate) - Date.parse(b.startDate),
+        ),
+        error: null,
+      };
+    }),
+  );
+
+  return results.map((result, index) => {
+    const project = projects[index];
+    if (result.status === "fulfilled") {
+      return result.value;
+    }
+
+    unstable_rethrow(result.reason);
+
+    const message =
+      result.reason instanceof Error && result.reason.message
+        ? result.reason.message
+        : "Não foi possível carregar os períodos e créditos deste projeto.";
+
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      periods: [],
+      error: message,
+    };
+  });
 }
 
 export function createMonitoringPeriod(

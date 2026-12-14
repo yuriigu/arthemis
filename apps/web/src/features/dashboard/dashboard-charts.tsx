@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { LineChart, PieChart } from "@/components/ui/chart";
 import { isProjectActiveAt, parseEndOfDayUtc } from "@/components/ui/chart/chart-utils";
+import type { ProjectCreditData } from "@/lib/types";
 
 interface Project {
   id: string;
@@ -14,7 +15,13 @@ interface Project {
 const periods = ["1M", "1Y", "All"] as const;
 type Period = (typeof periods)[number];
 
-export function DashboardCharts({ projects, asOf }: { projects: Project[]; asOf: number }) {
+export interface DashboardChartsProps {
+  projects: Project[];
+  creditData?: ProjectCreditData[];
+  asOf: number;
+}
+
+export function DashboardCharts({ projects, asOf }: DashboardChartsProps) {
   const [period, setPeriod] = useState<Period>("1Y");
 
   const chartData = useMemo(() => {
