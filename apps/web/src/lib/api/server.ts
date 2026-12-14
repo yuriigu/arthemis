@@ -735,3 +735,14 @@ export function verifyMonitoringPeriod(id: string, token: string) {
     method: "POST",
   });
 }
+
+export function calculateCredits(
+  periodId: string,
+  input: { b: number; leakage: number },
+  token: string,
+) {
+  return request(`credits/calculate/${encodeURIComponent(periodId)}`, token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
