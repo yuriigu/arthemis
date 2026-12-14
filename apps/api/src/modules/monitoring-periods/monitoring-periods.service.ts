@@ -27,9 +27,9 @@ export class MonitoringPeriodsService {
     return this.prisma.monitoringPeriod.findMany({
       where: { projectId },
       orderBy: { startDate: 'asc' },
+      include: { creditResult: true },
     });
   }
-
   async create(dto: CreateMonitoringPeriodDto) {
     const start = new Date(dto.startDate);
     const end = new Date(dto.endDate);

@@ -12,6 +12,20 @@ export type ProjectFormAction = (
   formData: FormData,
 ) => Promise<ProjectActionState>;
  
+export interface CreditResult {
+  id: string;
+  periodId: string;
+  qhaGross: number;
+  b: number;
+  leakage: number;
+  nbo: number;
+  nc: number;
+  buffer: number;
+  nnc: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface MonitoringPeriod {
   id: string;
   projectId: string;
@@ -19,6 +33,14 @@ export interface MonitoringPeriod {
   endDate: string;
   yearT: number;
   verified: boolean;
+  creditResult?: CreditResult | null;
+}
+
+export interface ProjectCreditData {
+  projectId: string;
+  projectName: string;
+  periods: MonitoringPeriod[];
+  error?: string | null;
 }
 export const ProjectStatus = {
   draft: "draft",

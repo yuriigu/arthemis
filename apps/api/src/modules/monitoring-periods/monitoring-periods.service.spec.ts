@@ -48,6 +48,26 @@ describe('MonitoringPeriodsService', () => {
     jest.clearAllMocks();
   });
 
+  it('lista períodos do projeto ordenados por data incluindo creditResult', async () => {
+    const periods = [
+      {
+        id: 'p1',
+        projectId: 'proj',
+        creditResult: { id: 'cr1', periodId: 'p1', qhaGross: 100, nc: 80, buffer: 16, nnc: 64 },
+      },
+    ];
+    monitoringPeriod.findMany.mockResolvedValue(periods);
+
+    const result = await service.findByProject('proj');
+
+    expect(monitoringPeriod.findMany).toHaveBeenCalledWith({
+      where: { projectId: 'proj' },
+      orderBy: { startDate: 'asc' },
+      include: { creditResult: true },
+    });
+    expect(result).toEqual(periods);
+  });
+
   it('cria o primeiro período do projeto', async () => {
     monitoringPeriod.findMany.mockResolvedValue([]);
     monitoringPeriod.create.mockResolvedValue({ id: 'p1' });

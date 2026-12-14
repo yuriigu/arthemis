@@ -48,19 +48,25 @@ export function getChartBounds(
       return typeof value === "number" && Number.isFinite(value) ? [value] : [];
     }),
   );
+  const rawMin = Math.min(0, ...values);
   const rawMax = Math.max(0, ...values);
-  const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
+  const span = rawMax - rawMin;
+  const step = span <= 4 ? 1 : Math.ceil(span / 4);
+  const min = rawMin < 0 ? Math.floor(rawMin / step) * step : 0;
   const max = Math.max(
-    3,
-    Math.ceil((rawMax + (rawMax === 0 ? 3 : 0)) / step) * step,
+    min + 3,
+    Math.ceil((rawMax + (span === 0 ? 3 : 0)) / step) * step,
   );
-  return { min: 0, max, step };
+  return { min, max, step };
 }
 
-export function getIntegerTicks(max: number, step: number): number[] {
+export function getIntegerTicks(max: number, step: number, min = 0): number[] {
   const safeStep = Math.max(1, Math.round(step));
-  const count = Math.max(1, Math.round(max / safeStep));
-  return Array.from({ length: count + 1 }, (_, index) => index * safeStep);
+  const count = Math.max(1, Math.round((max - min) / safeStep));
+  return Array.from(
+    { length: count + 1 },
+    (_, index) => min + index * safeStep,
+  );
 }
 
 export function formatChartDate(
