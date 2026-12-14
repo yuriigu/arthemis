@@ -122,20 +122,267 @@ export function computeCredits(
   return { nbo, nc, buffer, nnc };
 }
 
+export const CALENDAR_YEAR_THRESHOLD = 1900;
+const MS_PER_YEAR = 365.25 * 24 * 60 * 60 * 1000;
+
+/**
+ * Determina o parâmetro `t` (anos decorridos) conforme seção 7.6.8 (p. 94) do
+ * Nature Framework v1.0:
+ * - Primeiro período: anos decorridos desde o início do projeto.
+ * - Períodos subsequentes: anos decorridos desde o período/verificação anterior.
+ *
+ * Quando `yearT` representa um ano calendário (>= 1900, ex.: 2025, 2026),
+ * calcula o intervalo entre anos/datas sem jamais usar o ano bruto como `t`.
+ */
+export function computeElapsedYears(input: {
+  yearT: number;
+  startDate?: Date | null;
+  endDate?: Date | null;
+  projectLifetimeStart?: Date | null;
+  previousPeriod: {
+    yearT: number;
+    endDate?: Date | null;
+  } | null;
+}): number {
+  const { yearT, startDate, endDate, projectLifetimeStart, previousPeriod } =
+    input;
+
+  if (yearT < CALENDAR_YEAR_THRESHOLD) {
+    if (
+      previousPeriod &&
+      previousPeriod.yearT < CALENDAR_YEAR_THRESHOLD &&
+      yearT > previousPeriod.yearT
+    ) {
+      return yearT - previousPeriod.yearT;
+    }
+    return yearT;
+  }
+
+  if (previousPeriod) {
+    if (
+      previousPeriod.yearT >= CALENDAR_YEAR_THRESHOLD &&
+      yearT > previousPeriod.yearT
+    ) {
+      return yearT - previousPeriod.yearT;
+    }
+
+    if (previousPeriod.endDate && endDate) {
+      const diffMs = endDate.getTime() - previousPeriod.endDate.getTime();
+      if (diffMs > 0) {
+        return round(diffMs / MS_PER_YEAR, 3);
+      }
+    }
+  } else {
+    const referenceStart = projectLifetimeStart ?? startDate ?? null;
+    if (referenceStart) {
+      const startYear = referenceStart.getUTCFullYear();
+      if (yearT > startYear) {
+        return yearT - startYear;
+      }
+
+      if (endDate) {
+        const nextDayAfterEnd = new Date(endDate);
+        nextDayAfterEnd.setUTCDate(nextDayAfterEnd.getUTCDate() + 1);
+        const fullYearDiff = nextDayAfterEnd.getUTCFullYear() - startYear;
+        if (fullYearDiff > 0) {
+          return fullYearDiff;
+        }
+        const diffMs = nextDayAfterEnd.getTime() - referenceStart.getTime();
+        if (diffMs > 0) {
+          return round(diffMs / MS_PER_YEAR, 3);
+        }
+      }
+    }
+  }
+
+  if (startDate && endDate) {
+    const nextDayAfterEnd = new Date(endDate);
+    nextDayAfterEnd.setUTCDate(nextDayAfterEnd.getUTCDate() + 1);
+    const diffMs = nextDayAfterEnd.getTime() - startDate.getTime();
+    if (diffMs > 0) {
+      return round(diffMs / MS_PER_YEAR, 3);
+    }
+  }
+
+  return 1;
+}
+
 @Injectable()
 export class CreditsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async loadProjectPeriods(projectId: string, periodId: string) {
+    const periods = await this.prisma.monitoringPeriod.findMany({
+      where: { projectId },
+      orderBy: { startDate: 'asc' },
+      include: { creditResult: true },
+    });
+
+    const currentIndex = periods.findIndex((p) => p.id === periodId);
+    if (currentIndex === -1) {
+      throw new NotFoundException('Período não encontrado');
+    }
+
+    const isFirstPeriod = currentIndex === 0;
+    const previousPeriod = isFirstPeriod ? null : periods[currentIndex - 1];
+
+    return {
+      periods,
+      currentIndex,
+      isFirstPeriod,
+      previousPeriod,
+    };
+  }
+
+  /**
+   * Identifica se o período é o primeiro do projeto ou um período subsequente,
+   * retornando o período imediatamente anterior do mesmo projeto na ordem
+   * cronológica (`startDate: 'asc'`).
+   *
+   * Segue a continuidade cronológica exigida pela seção 8.1.1 do
+   * Nature Framework v1.0, sem pular períodos intermediários.
+   */
+  async findPreviousPeriod(projectId: string, periodId: string) {
+    const { isFirstPeriod, previousPeriod } = await this.loadProjectPeriods(
+      projectId,
+      periodId,
+    );
+
+    return {
+      isFirstPeriod,
+      previousPeriod,
+    };
+  }
+
+  /**
+   * Valida a integridade da sequência cronológica de períodos até o período
+   * atual (Nature Framework v1.0, seção 8.1.1):
+   * - Sem sobreposição com períodos anteriores;
+   * - Sem lacunas (períodos desconectados);
+   * - Ano T não regressivo;
+   * - Todos os períodos precedentes com `CreditResult` calculado.
+   */
+  private assertValidPeriodSequence(
+    periods: Array<{
+      id: string;
+      startDate?: Date | null;
+      endDate?: Date | null;
+      yearT: number;
+      creditResult: unknown;
+    }>,
+    currentIndex: number,
+  ): void {
+    for (let i = 0; i < currentIndex; i++) {
+      const prev = periods[i];
+      const next = periods[i + 1];
+
+      if (next.startDate && prev.endDate) {
+        if (next.startDate <= prev.endDate) {
+          throw new BadRequestException(
+            'Período fora de sequência: há sobreposição entre períodos do projeto',
+          );
+        }
+
+        const expectedNextDay = new Date(prev.endDate);
+        expectedNextDay.setUTCDate(expectedNextDay.getUTCDate() + 1);
+        if (
+          next.startDate.toISOString().slice(0, 10) !==
+          expectedNextDay.toISOString().slice(0, 10)
+        ) {
+          throw new BadRequestException(
+            'Período desconectado da sequência do projeto: há intervalo entre períodos consecutivos',
+          );
+        }
+      }
+
+      if (next.yearT < prev.yearT) {
+        throw new BadRequestException(
+          'Período fora de sequência: o ano T não pode ser anterior ao do período precedente',
+        );
+      }
+
+      if (!prev.creditResult) {
+        throw new BadRequestException(
+          'O período anterior ainda não possui resultado de crédito calculado',
+        );
+      }
+    }
+  }
+
+  private computeBaselineCa0(
+    activities: Array<{
+      indicators: Array<{
+        id: string;
+        valueBaseline: number | null;
+        valueReference: number | null;
+        threshold: number | null;
+        direction: Direction | null;
+        component: IndicatorComponent | null;
+        locationId: string | null;
+      }>;
+    }>,
+    ecosystemExtent: Map<string, number>,
+  ): number {
+    // Ca_0 de baseline: mesmos indicadores, usando valueBaseline
+    // Simplificação: mesma extensão E para Ca_0 e Ca_t
+    const baselineByLocation = new Map<string, IndicatorData[]>();
+    const seenIndicators = new Set<string>();
+
+    for (const activity of activities) {
+      for (const indicator of activity.indicators) {
+        if (seenIndicators.has(indicator.id)) continue;
+        seenIndicators.add(indicator.id);
+
+        if (
+          indicator.valueBaseline === null ||
+          indicator.valueReference === null ||
+          indicator.direction === null ||
+          indicator.component === null ||
+          (indicator.direction === Direction.decreases_with_condition &&
+            indicator.threshold === null)
+        ) {
+          continue;
+        }
+
+        const locId = indicator.locationId ?? '__none__';
+        const inds = baselineByLocation.get(locId) ?? [];
+        inds.push({
+          value: indicator.valueBaseline,
+          valueReference: indicator.valueReference,
+          threshold: indicator.threshold,
+          direction: indicator.direction,
+          component: indicator.component,
+        });
+        baselineByLocation.set(locId, inds);
+      }
+    }
+
+    if (baselineByLocation.size === 0) {
+      throw new BadRequestException(
+        'O primeiro período exige ao menos um indicador com baseline válido para cálculo',
+      );
+    }
+
+    let ca0 = 0;
+    for (const [locId, indicators] of baselineByLocation) {
+      const extent = ecosystemExtent.get(locId) ?? 0;
+      ca0 += computeCa(indicators, extent);
+    }
+
+    return round(ca0, 3);
+  }
+
   /**
    * Calcula e salva os créditos de um período de monitoramento.
    *
-   * Primeiro período: Ca_0 vem de valueBaseline e t = yearT.
-   * Períodos seguintes: Ca_0 é o último painel antes do período, t conta desde
-   * a última verificação, e B vem do período anterior. Esta limitação está
-   * fora do escopo desta issue — apenas o primeiro período é suportado.
+   * Primeiro período: Ca_0 vem de valueBaseline dos indicadores (seção 7.4).
+   * Períodos subsequentes: identifica o período imediatamente anterior do mesmo
+   * projeto ordenado cronologicamente por `startDate` (seção 8.1.1).
    *
-   * Simplificação: mesma extensão E para Ca_0 e Ca_t (o Framework usa E_0 e E_t,
-   * mas o schema guarda uma única extensão por local).
+   * Simplificações da implementação atual do Arthemis:
+   * - Mesma extensão E para Ca_0 e Ca_t (o schema guarda uma única extensão por local).
+   * - Nos períodos subsequentes (Etapa 3), será utilizado `previousPeriod.creditResult.qhaGross`
+   *   como baseline efetiva em vez do último painel isolado (seção 7.6.13, item 1).
    */
   async calculate(periodId: string, b: number, leakage: number) {
     const period = await this.prisma.monitoringPeriod.findUnique({
@@ -255,50 +502,45 @@ export class CreditsService {
     const caT =
       round(panelCas.reduce((a, c) => a + c, 0) / panelCas.length, 3);
 
-    // Ca_0 de baseline: mesmos indicadores, usando valueBaseline
-    // Simplificação: mesma extensão E para Ca_0 e Ca_t
-    const baselineByLocation = new Map<string, IndicatorData[]>();
-    const seenIndicators = new Set<string>();
+    const { periods, currentIndex, isFirstPeriod, previousPeriod } =
+      await this.loadProjectPeriods(period.projectId, period.id);
 
-    for (const activity of project.activities) {
-      for (const indicator of activity.indicators) {
-        if (seenIndicators.has(indicator.id)) continue;
-        seenIndicators.add(indicator.id);
+    this.assertValidPeriodSequence(periods, currentIndex);
 
-        if (
-          indicator.valueBaseline === null ||
-          indicator.valueReference === null ||
-          indicator.direction === null ||
-          indicator.component === null
-        ) {
-          continue;
-        }
+    let ca0: number;
+    let effectiveB: number;
 
-        const locId = indicator.locationId ?? '__none__';
-        const inds = baselineByLocation.get(locId) ?? [];
-        inds.push({
-          value: indicator.valueBaseline,
-          valueReference: indicator.valueReference,
-          threshold: indicator.threshold,
-          direction: indicator.direction,
-          component: indicator.component,
-        });
-        baselineByLocation.set(locId, inds);
+    if (isFirstPeriod) {
+      ca0 = this.computeBaselineCa0(project.activities, ecosystemExtent);
+      effectiveB = b;
+    } else {
+      if (!previousPeriod?.creditResult) {
+        throw new BadRequestException(
+          'O período anterior ainda não possui resultado de crédito calculado',
+        );
       }
+
+      // Simplificação da implementação atual do Arthemis: utiliza o qhaGross do
+      // resultado anterior como baseline efetiva (em vez do último painel isolado
+      // previsto na seção 7.6.13, item 1 do Nature Framework v1.0).
+      ca0 = previousPeriod.creditResult.qhaGross;
+      // Seção 7.6.13, item 2: utiliza o parâmetro dinâmico B do período anterior.
+      effectiveB = previousPeriod.creditResult.b;
     }
 
-    let ca0 = 0;
-    for (const [locId, indicators] of baselineByLocation) {
-      const extent = ecosystemExtent.get(locId) ?? 0;
-      ca0 += computeCa(indicators, extent);
-    }
-    ca0 = round(ca0, 3);
+    const t = computeElapsedYears({
+      yearT: period.yearT,
+      startDate: period.startDate,
+      endDate: period.endDate,
+      projectLifetimeStart: project.lifetimeStart,
+      previousPeriod: isFirstPeriod ? null : previousPeriod,
+    });
 
     const credits = computeCredits({
       ca0,
       caT,
-      t: period.yearT,
-      b,
+      t,
+      b: effectiveB,
       leakage,
     });
 
