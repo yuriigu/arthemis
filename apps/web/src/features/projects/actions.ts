@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import {
   addProjectProponents,
-  ApiError,
   createActivities,
   createIndicators,
   createLocations,
@@ -13,10 +12,11 @@ import {
   requireAuthToken,
   requiredFormString,
   requireUuid,
-  transitionProject,
+  transitionProject
 } from "@/lib/api/server";
 import type { ProjectActionState } from "@/lib/types";
 import { createMonitoringPeriod, verifyMonitoringPeriod } from "@/lib/api/server";
+import { calculateCredits } from "@/lib/api/server";
 
 interface SubmittedProject {
   name: string;
@@ -29,7 +29,6 @@ interface SubmittedProject {
   locations: Array<{
     id: string;
     ecosystem: string;
-    ecosystemCode: string;
     extent_ha: number | string;
     country: string;
     position: unknown;
@@ -50,10 +49,6 @@ interface SubmittedProject {
     value_reference: number | string;
     observation_method: string;
     justification: string;
-    component: string;
-    direction: string;
-    threshold: string;
-    referenceSource: string;
   }>;
 }
 
@@ -65,34 +60,28 @@ function parseProject(formData: FormData): SubmittedProject {
   }
 
   const data = value as Partial<SubmittedProject>;
-  if (typeof data.proponent_id !== "string" || !data.proponent_id.trim()) {
-    throw new Error("Selecione a organização responsável pelo projeto.");
+  if (
+    typeof data.name !== "string" ||
+    typeof data.proponent_id !== "string" ||
+    typeof data.lifetime_start !== "string" ||
+    typeof data.lifetime_end !== "string" ||
+    typeof data.justification !== "string" ||
+    !Array.isArray(data.project_proponents) ||
+    !Array.isArray(data.project_sdgs) ||
+    !Array.isArray(data.locations) ||
+    !Array.isArray(data.activities) ||
+    !Array.isArray(data.indicators)
+  ) {
+    throw new Error("Os dados enviados para o projeto estão incompletos.");
   }
-
-  const lifetimeStart = typeof data.lifetime_start === "string" ? data.lifetime_start : "";
-  const lifetimeEnd = typeof data.lifetime_end === "string" ? data.lifetime_end : "";
-  if (lifetimeStart && !Number.isFinite(Date.parse(lifetimeStart))) {
-    throw new Error("Informe uma data de início válida para a vigência do projeto.");
+  if (!Number.isFinite(Date.parse(data.lifetime_start)) || !Number.isFinite(Date.parse(data.lifetime_end))) {
+    throw new Error("Informe datas válidas para a vigência do projeto.");
   }
-  if (lifetimeEnd && !Number.isFinite(Date.parse(lifetimeEnd))) {
-    throw new Error("Informe uma data de término válida para a vigência do projeto.");
-  }
-  if (lifetimeStart && lifetimeEnd && Date.parse(lifetimeEnd) < Date.parse(lifetimeStart)) {
+  if (Date.parse(data.lifetime_end) < Date.parse(data.lifetime_start)) {
     throw new Error("A data de término deve ser posterior à data de início.");
   }
 
-  return {
-    name: typeof data.name === "string" ? data.name : "",
-    proponent_id: data.proponent_id,
-    lifetime_start: lifetimeStart,
-    lifetime_end: lifetimeEnd,
-    justification: typeof data.justification === "string" ? data.justification : "",
-    project_proponents: Array.isArray(data.project_proponents) ? data.project_proponents : [],
-    project_sdgs: Array.isArray(data.project_sdgs) ? data.project_sdgs : [],
-    locations: Array.isArray(data.locations) ? data.locations : [],
-    activities: Array.isArray(data.activities) ? data.activities : [],
-    indicators: Array.isArray(data.indicators) ? data.indicators : [],
-  };
+  return data as SubmittedProject;
 }
 
 function finiteNumber(value: number | string, field: string) {
@@ -109,33 +98,27 @@ async function performProjectCreation(formData: FormData): Promise<ProjectAction
 
   const projectId = await createProject({
     proponentId,
-    ...(data.name.trim() ? { name: data.name.trim() } : {}),
-    ...(data.justification.trim() ? { justification: data.justification.trim() } : {}),
-    ...(data.lifetime_start ? { lifetimeStart: data.lifetime_start } : {}),
-    ...(data.lifetime_end ? { lifetimeEnd: data.lifetime_end } : {}),
-    ...(sdgIds.length ? { sdgIds } : {}),
+    name: data.name.trim(),
+    justification: data.justification.trim(),
+    lifetimeStart: data.lifetime_start,
+    lifetimeEnd: data.lifetime_end,
+    sdgIds,
   }, token);
   requireUuid(projectId, "projeto criado");
 
   if (data.project_proponents.length) {
-    const validProponents = data.project_proponents.filter((item) => item.proponent_id.trim());
-    if (validProponents.length) {
-      await addProjectProponents(projectId, validProponents.map((item) => ({
-        proponentId: requireUuid(item.proponent_id, "organização relacionada"),
-        role: item.role.trim(),
-      })), token);
-    }
+    await addProjectProponents(projectId, data.project_proponents.map((item) => ({
+      proponentId: requireUuid(item.proponent_id, "organização relacionada"),
+      role: item.role.trim(),
+    })), token);
   }
 
   const locationIds = data.locations.length
     ? await createLocations(data.locations.map((location) => ({
       projectId,
-      ...(location.ecosystem.trim() ? { ecosystem: location.ecosystem.trim() } : {}),
-      ...(location.ecosystemCode ? { ecosystemCode: location.ecosystemCode } : {}),
-      ...(location.country.trim() ? { country: location.country.trim() } : {}),
-      ...(String(location.extent_ha).trim() !== ""
-        ? { extent: finiteNumber(location.extent_ha, "extensão") }
-        : {}),
+      ecosystem: location.ecosystem.trim(),
+      country: location.country.trim(),
+      extent: finiteNumber(location.extent_ha, "extensão"),
       ...(location.position && typeof location.position === "object"
         ? { position: location.position }
         : {}),
@@ -151,12 +134,14 @@ async function performProjectCreation(formData: FormData): Promise<ProjectAction
   const activityIds = data.activities.length
     ? await createActivities(data.activities.map((activity) => ({
       projectId,
-      ...(activity.name.trim() ? { name: activity.name.trim() } : {}),
-      ...(activity.description.trim() ? { description: activity.description.trim() } : {}),
-      ...(activity.justification.trim() ? { justification: activity.justification.trim() } : {}),
-      locationIds: activity.location_ids
-        .map((id) => locationIdsByFormId.get(id))
-        .filter((id): id is string => Boolean(id)),
+      name: activity.name.trim(),
+      description: activity.description.trim(),
+      justification: activity.justification.trim(),
+      locationIds: activity.location_ids.map((id) => {
+        const locationId = locationIdsByFormId.get(id);
+        if (!locationId) throw new Error("Uma atividade referencia uma localização inválida.");
+        return locationId;
+      }),
     })), token)
     : [];
   if (activityIds.length !== data.activities.length) {
@@ -166,40 +151,22 @@ async function performProjectCreation(formData: FormData): Promise<ProjectAction
     data.activities.map((activity, index) => [activity.id, activityIds[index]]),
   );
 
-  const validIndicators = data.indicators.filter((indicator) =>
-    activityIdsByFormId.has(indicator.activity_id),
-  );
-  if (validIndicators.length) {
-    await createIndicators(validIndicators.map((indicator) => {
-      const activityId = activityIdsByFormId.get(indicator.activity_id)!;
-      const locationId = indicator.location_id
-        ? locationIdsByFormId.get(indicator.location_id)
-        : undefined;
+  if (data.indicators.length) {
+    await createIndicators(data.indicators.map((indicator) => {
+      const activityId = activityIdsByFormId.get(indicator.activity_id);
+      const locationId = locationIdsByFormId.get(indicator.location_id);
+      if (!activityId || !locationId) {
+        throw new Error("Um indicador referencia uma atividade ou localização inválida.");
+      }
       return {
         activityId,
-        ...(locationId ? { locationId } : {}),
-        ...(indicator.name.trim() ? { name: indicator.name.trim() } : {}),
-        ...(indicator.unit.trim() ? { unit: indicator.unit.trim() } : {}),
-        ...(indicator.component ? { component: indicator.component } : {}),
-        ...(indicator.direction ? { direction: indicator.direction } : {}),
-        ...(indicator.threshold.trim()
-          ? { threshold: Number(indicator.threshold) }
-          : {}),
-        ...(indicator.referenceSource.trim()
-          ? { referenceSource: indicator.referenceSource.trim() }
-          : {}),
-        ...(String(indicator.value_baseline).trim() !== ""
-          ? { valueBaseline: finiteNumber(indicator.value_baseline, "valor baseline") }
-          : {}),
-        ...(String(indicator.value_reference).trim() !== ""
-          ? { valueReference: finiteNumber(indicator.value_reference, "valor de referência") }
-          : {}),
-        ...(indicator.observation_method.trim()
-          ? { observationMethod: indicator.observation_method.trim() }
-          : {}),
-        ...(indicator.justification.trim()
-          ? { justification: indicator.justification.trim() }
-          : {}),
+        locationId,
+        name: indicator.name.trim(),
+        unit: indicator.unit.trim(),
+        valueBaseline: finiteNumber(indicator.value_baseline, "valor baseline"),
+        valueReference: finiteNumber(indicator.value_reference, "valor de referência"),
+        observationMethod: indicator.observation_method.trim(),
+        justification: indicator.justification.trim(),
       };
     }), token);
   }
@@ -228,12 +195,7 @@ export async function createProjectAction(
 export async function deleteProjectAction(formData: FormData) {
   const token = await requireAuthToken();
   const id = requireUuid(requiredFormString(formData, "id"), "projeto");
-  try {
-    await deleteProject(id, token);
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 409) throw error;
-    redirect("/projects?error=referenced");
-  }
+  await deleteProject(id, token);
   revalidatePath("/projects");
   redirect("/projects?success=deleted");
 }
@@ -267,8 +229,33 @@ export async function verifyPeriodAction(formData: FormData) {
   revalidatePath(`/projects/${projectId}`);
   redirect(`/projects/${projectId}`);
 }
- 
- 
+
+export async function calculateCreditsAction(formData: FormData) {
+  const token = await requireAuthToken();
+  const periodId = requireUuid(requiredFormString(formData, "periodId"), "período");
+  const projectId = requireUuid(requiredFormString(formData, "projectId"), "projeto");
+
+  const b = Number(requiredFormString(formData, "b"));
+  const leakage = Number(requiredFormString(formData, "leakage"));
+
+  if (!Number.isFinite(b) || !Number.isFinite(leakage) || leakage < 0 || leakage > 1) {
+    redirect(
+      `/projects/${projectId}?error=${encodeURIComponent("Informe valores válidos para B e Leakage (0 a 1)")}`,
+    );
+  }
+
+  try {
+    await calculateCredits(periodId, { b, leakage }, token);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Não foi possível calcular os créditos";
+    redirect(`/projects/${projectId}?error=${encodeURIComponent(message)}`);
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  redirect(`/projects/${projectId}`);
+}
+
 export async function transitionProjectAction(formData: FormData) {
   const token = await requireAuthToken();
   const id = requireUuid(requiredFormString(formData, "id"), "projeto");

@@ -22,8 +22,6 @@ export interface CreditResult {
   nc: number;
   buffer: number;
   nnc: number;
-  createdAt?: string;
-  updatedAt?: string;
 }
 
 export interface MonitoringPeriod {

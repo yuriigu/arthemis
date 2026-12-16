@@ -11,7 +11,7 @@ import {
 } from "@/features/observations/observation-map";
 import { SdgIcon } from "./sdg-icon";
 import type { MonitoringPeriod } from "@/lib/types";
-import { createPeriodAction, verifyPeriodAction } from "@/features/projects/actions";
+import { createPeriodAction, verifyPeriodAction, calculateCreditsAction } from "@/features/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -642,41 +642,103 @@ export function ProjectDetails({
         </div>
       </section>
       <section className="space-y-4 rounded-lg border border-border bg-card p-6">
-        <h2 className="text-lg font-semibold">Períodos de monitoramento</h2>
-        <ul className="space-y-2 text-sm">
-          {periods.map((period) => (
-            <li key={period.id} className="flex flex-wrap items-center gap-3">
-              <span>
-                {period.startDate.slice(0, 10)} a {period.endDate.slice(0, 10)} ·
-                ano T {period.yearT}
-                {period.verified ? " · verificado" : ""}
-              </span>
-              {!period.verified && role === "admin" ? (
-                <form action={verifyPeriodAction}>
-                  <input type="hidden" name="id" value={period.id} />
-                  <input type="hidden" name="projectId" value={project.id} />
-                  <Button type="submit" size="sm">
-                    Marcar como verificado
-                  </Button>
-                </form>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+  <h2 className="text-lg font-semibold">Períodos de monitoramento</h2>
 
-        {role === "admin" || role === "manager" ? (
-          <form
-            action={createPeriodAction}
-            className="grid gap-3 sm:grid-cols-4"
-          >
-            <input type="hidden" name="projectId" value={project.id} />
-            <Input type="date" name="startDate" required />
-            <Input type="date" name="endDate" required />
-            <Input type="number" name="yearT" placeholder="Ano T" required />
-            <Button type="submit">Criar período</Button>
-          </form>
-        ) : null}
-      </section>
+  {error ? (
+    <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      {error}
+    </p>
+  ) : null}
+
+  <ul className="space-y-4 text-sm">
+    {periods.map((period) => {
+      const canCalculate =
+        period.verified && !period.creditResult && (role === "admin" || role === "manager");
+
+      return (
+        <li
+          key={period.id}
+          className="space-y-2 rounded-md border border-border p-3"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-medium">
+              {period.startDate.slice(0, 10)} a {period.endDate.slice(0, 10)} · Ano T{" "}
+              {period.yearT}
+            </span>
+            {period.verified ? (
+              <Badge variant="secondary">Verificado</Badge>
+            ) : (
+              <Badge variant="outline">Pendente</Badge>
+            )}
+          </div>
+
+          {period.creditResult ? (
+            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <div>NNC: <strong>{period.creditResult.nnc}</strong></div>
+              <div>NC: <strong>{period.creditResult.nc}</strong></div>
+              <div>Buffer: <strong>{period.creditResult.buffer}</strong></div>
+              <div>B: <strong>{period.creditResult.b}</strong></div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap gap-2">
+            {!period.verified && role === "admin" ? (
+              <form action={verifyPeriodAction}>
+                <input type="hidden" name="id" value={period.id} />
+                <input type="hidden" name="projectId" value={project.id} />
+                <Button type="submit" size="sm">
+                  Marcar como verificado
+                </Button>
+              </form>
+            ) : null}
+
+            {canCalculate ? (
+              <form action={calculateCreditsAction} className="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="periodId" value={period.id} />
+                <input type="hidden" name="projectId" value={project.id} />
+                <Input
+                  type="number"
+                  name="b"
+                  step="any"
+                  placeholder="B"
+                  className="w-24"
+                  required
+                />
+                <Input
+                  type="number"
+                  name="leakage"
+                  step="0.01"
+                  min="0"
+                  max="1"
+                  placeholder="Leakage (0-1)"
+                  className="w-32"
+                  required
+                />
+                <Button type="submit" size="sm" variant="secondary">
+                  Calcular créditos
+                </Button>
+              </form>
+            ) : null}
+          </div>
+        </li>
+      );
+    })}
+  </ul>
+
+  {role === "admin" || role === "manager" ? (
+    <form action={createPeriodAction} className="grid gap-3 sm:grid-cols-4">
+      <input type="hidden" name="projectId" value={project.id} />
+      <Input type="date" name="startDate" required />
+      <Input type="date" name="endDate" required />
+      <Input type="number" name="yearT" placeholder="Ano T" required />
+      <Button type="submit">Criar período</Button>
+    </form>
+  ) : null}
+
+  <p className="text-xs text-muted-foreground">
+    O próximo período deve começar exatamente no dia seguinte ao fim do anterior (sem sobreposição nem lacuna).
+  </p>
+</section>
     </article>
     
   );
